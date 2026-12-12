@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Duck Dunk Diving</title>
+<meta name="claude:search" content="Duck Dunk Diving is a set of one-tap arcade mini games drawn in a flat MS Paint style. A duck, dumped by his rich kid for a robot duck, trains in an old duck's run-down city dojo for the duck triathlon. Diving: hold to charge, leap off the rusty tower, flap, and dunk into a floating ring. Swimming: hold to dive, let go to float up, and dodge the junk in the old pool. Biking: pedal an old bike over the rooftops, take the ramps at speed, flip, and land on the wheels. Level up against Robo-Duck, collect bread, and buy or earn hats, glasses, capes and duck colours. Built as an HTML5 canvas game for CrazyGames, with opt-in rewarded ads and midgame ad breaks.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#3a4092">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="game" aria-label="Duck Dunk Diving game"></canvas>
+<div id="loader">
+  <div class="lbox">
+    <div class="ltitle">DUCK DUNK DIVING</div>
+    <div class="lbar"><div id="lfill"></div></div>
+  </div>
+</div>
+<script src="https://sdk.crazygames.com/crazygames-sdk-v3.js"></script>
+<script src="assets/manifest.js"></script>
+<script src="src/engine.js"></script>
+<script src="src/world.js"></script>
+<script src="src/items.js"></script>
+<script src="src/game.js"></script>
+<script src="src/games/dive.js"></script>
+<script src="src/games/swim.js"></script>
+<script src="src/games/bike.js"></script>
+<script src="src/story.js"></script>
+</body>
+</html>
