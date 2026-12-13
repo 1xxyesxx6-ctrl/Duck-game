@@ -35,8 +35,8 @@
     ['swamp', 'mask_purple', 'SWAMP KING', 'bully'], ['ninja', 'mask_green', 'NIGHT DUCK', 'sneaky'],
     ['gold', 'mask_black', 'GOLDEN BEAK', 'champ']];
   // n: rivals pushed out so far. Later ones get ready quicker, stay dizzy less, feint, and are heavier to shove. A harder
-  // tier counts HEAD more: on LEGEND the first one is as quick as the seventh on NORMAL (the tenth is as quick as they get)
-  const HEAD = [0, 1, 2, 4, 6];
+  // tier counts HEAD more: on LEGEND the first one is as quick as the sixth on NORMAL (the tenth is as quick as they get)
+  const HEAD = [0, 1, 2, 4, 5];
   const climb = (n) => n + HEAD[tier()];
   const hard = (n) => clamp(climb(n) / 9, 0, 1);
   const my = (k, d) => (him.style && him.style[k]) || d;   // the rival's own measure, or d
