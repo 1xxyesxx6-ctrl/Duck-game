@@ -196,6 +196,100 @@ def make_race():
     wear('hat_laurel', laurel)
 
 
+# ================================================================== WRESTLE
+# The old ring behind the dojo, and the luchador masks of the ducks who come to wrestle in it. The red mask can be won.
+MASKS = {'mask': ((230, 60, 70), WHITE), 'mask_blue': ((70, 120, 230), (255, 214, 58)),
+         'mask_green': ((72, 170, 96), WHITE), 'mask_purple': ((150, 84, 196), (255, 214, 58)),
+         'mask_black': ((54, 50, 68), (255, 196, 36))}
+EYES = (((2, -14), 13, 16), ((22, -18), 11, 14))    # his eyes, the widest he opens them, from the middle of his head
+RUST = (196, 100, 52)
+
+
+def mask(col, trim):
+    """A wrestler's hood over his head: his bill and cheeks stay out, his eyes look out of holes edged in ink, the
+    trim colour runs in a flame along the side and a stripe up the crest."""
+    def paint(d, T):
+        crest = [(-28, -24), (-26, -48), (-22, -58), (-13, -42), (-6, -66), (3, -44), (20, -56), (17, -26)]   # over his tufts
+        shape(d, T(crest), col, w=6, amp=0.6)
+        edge = arc(0, 0, 38, 38, 158, 354, 26) + [(34, -2), (20, 2), (6, 5), (-10, 9), (-27, 14)]
+        shape(d, T(edge), col, w=6, amp=0.8)
+        stroke(d, T([(-5, -38), (-6, -58)]), 5, trim, amp=0.2)
+        shape(d, T([(-8, -24), (-26, -32), (-19, -19), (-34, -11), (-18, -5), (-29, 6), (-8, -4)]), trim, w=3, amp=0.3)
+        for (ex, ey), rx, ry in EYES:               # cut out, so his own eyes look through
+            hole = T(ellipse_pts(ex, ey, rx + 1.5, ry + 1.5, 24))
+            fillpoly(d, hole, K.CLEAR)
+            K.brush(d, hole, 2, INK, closed=True)
+    return paint
+
+
+# The ring, in world units from its left end on the deck's level (world x 40, y 40): an old canvas mat 720 long laid on
+# the concrete, from 26 below that level (its front edge) to 6 above (its back edge), and the wrestlers stand 10 below
+# it, as low as the coach's bucket, so his speech bubbles stay over their heads. Three ropes 52, 96 and 140 above the
+# mat; none along the front, so the wrestlers stay in sight. wr_back goes behind them (mat, back posts and ropes, the
+# ropes down the sides), wr_front in front (the front posts).
+RING = dict(x0=40, w=720, front=-26, back=6, stand=-10, ropes=(52, 96, 140), posts=(12, 708), backposts=(40, 680))
+
+
+def make_ring():
+    G = RING
+    OX, OY, CW, CH = 24, 184, 772, 228
+
+    def P(pts):                                    # ring units (y up) to the canvas
+        return [(OX + x, OY - y) for x, y in pts]
+
+    def post(d, x, y0, y1, w, pads):
+        shape(d, P(rrect(x - w / 2, y0, x + w / 2, y1, 3)), (150, 156, 178), w=6, amp=0.5)
+        for k in range(3):                        # rust running down from the bolts
+            yy = y0 + (y1 - y0) * (0.25 + 0.3 * k)
+            fillpoly(d, P([(x - 2, yy), (x + 2, yy), (x + 1, yy - 16), (x - 1, yy - 20)]), RUST)
+        shape(d, P(rrect(x - w / 2 - 3, y1 - 2, x + w / 2 + 3, y1 + 8, 3)), (110, 116, 138), w=5, amp=0.3)
+        for i, h in enumerate(pads):              # the turnbuckle pads, one per rope
+            col = (76, 146, 232) if i % 2 else (232, 72, 72)
+            shape(d, P(rrect(x - w / 2 - 4, h - 9, x + w / 2 + 4, h + 9, 5)), col, w=5, amp=0.3)
+
+    def rope(d, a, b, col, sag):
+        n = 14
+        pts = [(a[0] + (b[0] - a[0]) * t / n, a[1] + (b[1] - a[1]) * t / n - sag * math.sin(math.pi * t / n)) for t in range(n + 1)]
+        q = outlined_stroke(d, P(pts), 6, col, 13, amp=0.5)
+        for t in (0.3, 0.72):                     # tape mends
+            i = int(t * (len(q) - 1))
+            (x0, y0), (x1, y1) = q[i], q[i + 1]
+            stroke(d, [(x0, y0 - 5), (x1, y1 - 5), (x1, y1 + 5), (x0, y0 + 5)], 4, (196, 196, 206), amp=0)
+    COLS = ((236, 80, 76), (244, 238, 226), (84, 132, 224))
+
+    def back(d):
+        f, b = G['front'], G['back']
+        bl, br = G['backposts']
+        shape(d, P([(-4, f + 2), (G['w'] + 4, f + 2), (G['w'] + 4, f - 9), (-4, f - 9)]), (190, 174, 144), w=6, amp=0.5)   # its edge
+        mat = [(0, f), (G['w'], f), (G['w'] - 20, b), (20, b)]
+        shape(d, P(mat), (226, 214, 188), w=7, amp=0.8)
+        for x, y, r in ((150, -14, 22), (420, -8, 30), (590, -16, 16), (300, -4, 12)):    # old stains
+            fillpoly(d, P(ellipse_pts(x, y, r * 1.6, r * 0.32, 16)), (206, 192, 162))
+        for a, c in (((636, -20), (668, -6)), ((636, -6), (668, -20))):                 # a tear, taped over
+            stroke(d, P([a, c]), 5, (238, 236, 240), amp=0.2)
+        for x in (bl, br):
+            post(d, x, b - 4, b + 160, 12, [b + h for h in G['ropes']])
+        for i, h in enumerate(G['ropes']):
+            rope(d, (bl, b + h), (br, b + h), COLS[i], 6)
+            rope(d, (bl, b + h), (G['posts'][0], f + h), COLS[i], 1)
+            rope(d, (br, b + h), (G['posts'][1], f + h), COLS[i], 1)
+
+    def front(d):
+        f = G['front']
+        for x in G['posts']:
+            post(d, x, f - 10, f + 180, 16, [f + h for h in G['ropes']])
+
+    for name, fn in (('wr_back', back), ('wr_front', front)):
+        piece(name, fn, CW, CH, OX, OY)
+    META['wrestle'] = RING
+
+
+def make_wrestle():
+    for name, (col, trim) in MASKS.items():
+        wear('face_' + name, mask(col, trim))
+    make_ring()
+
+
 def write_manifest(frames, files):
     path = os.path.join(K.OUT, 'more.js')
     data = dict(images=files, frames=frames, meta=META)
@@ -212,6 +306,7 @@ def main():
     print('Drawing the new things...')
     make_robo_racer()
     make_race()
+    make_wrestle()
     frames, files = K.pack_group(GROUP)
     write_manifest(frames, files)
     print('Done: %d drawings' % len(frames))

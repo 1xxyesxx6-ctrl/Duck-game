@@ -495,7 +495,7 @@
       const h = howto, top = h.cy - h.ph / 2, left = h.cx - h.pw / 2, rows = h.game.how;
       ctx.save(); popIn(h.cx, h.cy, G.ovT, h.u);
       panel(h.cx, h.cy, h.pw, h.ph);
-      D.text('HOW TO ' + h.game.name, h.cx, top + 92, 70, '#ffd640');
+      D.text('HOW TO ' + h.game.name, h.cx, top + 92, fit('HOW TO ' + h.game.name, 70, h.pw - 90), '#ffd640');
       const size = Math.min(40, 36 * (h.pw - 230) / Math.max.apply(null, rows.map((r) => D.textW(r[1], 36))));
       const step = (h.ph - 330) / rows.length;
       rows.forEach((r, i) => {

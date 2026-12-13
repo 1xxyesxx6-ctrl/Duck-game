@@ -25,6 +25,7 @@
 
     { slot: 'face', id: 'shades', name: 'SHADES', price: 40 },
     { slot: 'face', id: 'snorkel', name: 'SNORKEL', price: 90 },
+    { slot: 'face', id: 'mask', name: 'MASK', need: { stat: 'ringouts', n: 25, text: 'RING-OUTS' } },
 
     { slot: 'neck', id: 'bowtie', name: 'BOW TIE', price: 50 },
     { slot: 'neck', id: 'medal', name: 'MEDAL', need: { stat: 'perfect', n: 10, text: 'PERFECTS' } },

@@ -29,8 +29,11 @@ function serve() {
   });
 }
 
-// in the page: frames 6 to 45 ms apart, never even
-const UNEVEN = `(() => { const raf = (cb) => setTimeout(() => cb(performance.now()), 6 + Math.random() * 39); window.requestAnimationFrame = raf; })();`;
+// in the page: frames 6 to 45 ms apart, never even. window.__hold stops the clock (for a photo of a moment), __release() goes on
+const UNEVEN = `(() => { const q = [];
+  const raf = (cb) => setTimeout(() => { if (window.__hold) q.push(cb); else cb(performance.now()); }, 6 + Math.random() * 39);
+  window.__release = () => { window.__hold = false; q.splice(0).forEach(raf); };
+  window.requestAnimationFrame = raf; })();`;
 // in the page: no CrazyGames SDK (it is not reachable from here, and tests must not wait for it)
 async function open(browser, w, h, uneven) {
   const page = await browser.newPage({ viewport: { width: w, height: h } });
@@ -82,6 +85,38 @@ const RACE_BOT = () => {
   window.__botLog = log;
 };
 
+// the robot player for wrestling, run in the page on every frame: it digs in when he rears up and lets go while he is
+// dizzy, each after a human's reaction time, and stops the clock for a photo the first time a moment comes (see PHOTO).
+// After window.__botQuit ring-outs it stands still, to be pushed out.
+const PHOTO = { 'ready:idle': 1.2, 'fight:wind': 0.25, 'fight:stun': 0.12, 'fight:skid': 0.12, 'fight:back': 0.1, 'fight:out': 0.3,
+  'fight:enter': 0.45, 'ko:win': 0.45 };
+const WRESTLE_BOT = (photo) => {
+  const D = window.DDD, R = D.debug.R, him = D.games.find((g) => g.id === 'wrestle').test.him;
+  let held = false, seen = '', since = 0, react = 0.2, wait = 0, last = performance.now();
+  const log = (window.__botLog = []), lets = (window.__botLets = []), shot = {};
+  const press = (on) => {
+    if (on === held) return;
+    if (!on && him.state === 'stun') lets.push(him.t);    // how long he had been dizzy when it let go
+    held = on; D.input(on ? 'keydown' : 'keyup');
+  };
+  function think() {
+    const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000), key = R.phase + ':' + him.state;
+    last = now;
+    if (key !== seen) { seen = key; since = 0; react = 0.12 + Math.random() * 0.16; wait = 0.03 + Math.random() * 0.3; log.push(key); }
+    since += dt;
+    if (photo[key] && !shot[key] && since >= photo[key] && !D.game.overlay) { shot[key] = 1; window.__photo = key; window.__hold = true; }
+    if (D.game.overlay || D.game.mode !== 'play') return press(false);
+    if (R.phase === 'ready') return press(since > 1.5 && !held);   // a tap to begin
+    if (R.phase !== 'fight' || R.beaten >= window.__botQuit) return press(false);
+    if (since < react) return;                              // still seeing it
+    const s = him.state;
+    if (s === 'wind' || s === 'lunge') press(true);
+    else if (s === 'stun') press(since < react + wait);     // let go: soon (a perfect shove) or a bit later
+    else press(false);
+  }
+  (function loop() { think(); if (!window.__botStop) requestAnimationFrame(loop); })();
+};
+
 async function shot(page, name) {
   if (!SHOTS) return;
   fs.mkdirSync(SHOTS, { recursive: true });
@@ -112,6 +147,42 @@ async function raceRun(browser, w, h, n) {
   return { res, errors };
 }
 
+async function wrestleRun(browser, w, h, n) {
+  const { page, errors } = await open(browser, w, h, true);
+  await page.evaluate(() => DDD.debug.setMode('train'));
+  await page.waitForTimeout(700);
+  await shot(page, `wtrain_${w}x${h}`);
+  await page.evaluate(() => { window.__botQuit = 3; DDD.debug.startRun('wrestle'); });
+  await page.evaluate(WRESTLE_BOT, PHOTO);
+  const t0 = Date.now(), overs = [];
+  for (;;) {
+    const st = await page.evaluate(() => ({ photo: window.__photo, ov: DDD.game.overlay, demo: !!(DDD.ads && DDD.ads.demo), beaten: DDD.debug.R.beaten,
+      score: DDD.debug.R.score, line: +DDD.debug.R.line.toFixed(2) }));
+    if (st.photo) {
+      await shot(page, `wrestle${n}_${w}x${h}_${st.photo.replace(':', '_')}`);
+      await page.evaluate(() => { window.__photo = null; window.__release(); });
+    }
+    if (st.ov === 'over') {
+      await page.waitForTimeout(1200);
+      await shot(page, `wrestle${n}_${w}x${h}_over${overs.length}`);
+      overs.push({ beaten: st.beaten, score: st.score, news: await page.evaluate(() => DDD.debug.R.news.slice()) });
+      if (overs.length > 1) break;
+      // watch the ad for another go, then three more rivals
+      await page.evaluate(() => { window.__botQuit = DDD.debug.R.beaten + 3; DDD.debug.overlays.over.btns.find((b) => b.label === 'CONTINUE').on(); });
+      await page.waitForTimeout(3600);
+      const back = await page.evaluate(() => ({ ov: DDD.game.overlay, ph: DDD.debug.R.phase, line: DDD.debug.R.line }));
+      if (back.ov || back.ph !== 'ready' && back.ph !== 'fight') errors.push('no second go after the ad: ' + JSON.stringify(back));
+    }
+    if (Date.now() - t0 > 180000) { errors.push('wrestling did not end in 180 s: ' + JSON.stringify(st)); break; }
+    await page.waitForTimeout(120);
+  }
+  const res = await page.evaluate(() => { window.__botStop = true; const S = DDD.debug.SAVE.stats;
+    return { log: window.__botLog, lets: window.__botLets, stats: { ringouts: S.ringouts || 0, blocks: S.blocks || 0, flawless: S.flawless || 0, shoves: S.shoves || 0, best: S.wrestle_best || 0 },
+      told: !!DDD.debug.SAVE.told.wrestle, own: DDD.debug.SAVE.own.slice() }; });
+  await page.close();
+  return { res, overs, errors };
+}
+
 let BASE;
 (async () => {
   const srv = await serve();
@@ -125,6 +196,21 @@ let BASE;
         const { res, errors } = await raceRun(browser, w, h, n);
         console.log(`race ${n + 1} at ${w}x${h}: ${res.won ? 'WON' : 'lost'} in ${res.clock}s (Robo ${res.robo.join(' + ')}), margin ${res.margin}, crashes ${res.crashes}, score ${res.score}, ending shown: ${res.told}`);
         console.log('  legs: ' + res.log.map((e) => `${e.leg}:${e.phase}@${e.clock}`).join('  ') + '  news: ' + res.news.join(' | '));
+        if (errors.length) { bad++; console.log('  ERRORS:\n  ' + errors.join('\n  ')); }
+      }
+    }
+    if (what === 'wrestle' || what === 'all') {
+      for (let n = 0; n < RUNS; n++) {
+        const [w, h] = sizeOf(n);
+        const { res, overs, errors } = await wrestleRun(browser, w, h, n);
+        console.log(`wrestle ${n + 1} at ${w}x${h}: ` + overs.map((o) => `out after ${o.beaten} rivals, score ${o.score} (${o.news.join(' | ') || 'no news'})`).join('; then ') +
+          `; stats ${JSON.stringify(res.stats)}, learned: ${res.told}`);
+        const counts = {};
+        res.log.forEach((k) => { counts[k] = (counts[k] || 0) + 1; });
+        console.log('  moments: ' + Object.entries(counts).map(([k, v]) => k + ' x' + v).join(', '));
+        const lets = res.lets.slice().sort((a, b) => a - b);
+        console.log(`  let go ${lets.length} times while he was dizzy, after ${lets.length ? lets[0].toFixed(2) + ' to ' + lets[lets.length - 1].toFixed(2) + ' s (median ' + lets[lets.length >> 1].toFixed(2) + ')' : '-'}`);
+        if (overs.length < 2) errors.push('expected two game-overs (one continued), saw ' + overs.length);
         if (errors.length) { bad++; console.log('  ERRORS:\n  ' + errors.join('\n  ')); }
       }
     }
