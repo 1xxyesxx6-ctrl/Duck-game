@@ -21,6 +21,7 @@
     { slot: 'hat', id: 'propeller', name: 'PROPELLER', price: 400 },
     { slot: 'hat', id: 'headband', name: 'HEADBAND', need: { stat: 'dunks', n: 25, text: 'DUNKS' } },
     { slot: 'hat', id: 'helmet', name: 'HELMET', need: { stat: 'flips', n: 25, text: 'FLIPS' } },
+    { slot: 'hat', id: 'laurel', name: 'LAUREL', need: { stat: 'race_wins', n: 1, text: 'RACE WIN' } },
 
     { slot: 'face', id: 'shades', name: 'SHADES', price: 40 },
     { slot: 'face', id: 'snorkel', name: 'SNORKEL', price: 90 },
