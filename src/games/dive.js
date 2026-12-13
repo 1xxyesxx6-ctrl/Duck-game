@@ -20,9 +20,10 @@
   }
   const VMIN = solveV(150, 0), VMAX = solveV(1070, 0);
   console.assert(Math.abs(landX(solveV(600, 120), 120) - 600) < 1, 'aim solver drifted'); // self-check: aim math round-trips
-  // how far along a run is: its score, and on a harder tier a head start (HARD starts where a NORMAL run is at 5 ...). The
-  // top two tiers shrink the ring a little more
-  const HEAD = [0, 5, 10, 16, 24], SMALL = [1, 1, 1, 0.94, 0.88];
+  // how far along a run is: its score, and on a harder tier a head start (HARD starts where a NORMAL run is at 4 ...). The
+  // top two tiers shrink the ring a little more. Each tier is a few dives on from the last, not a wall: a robot that misses
+  // now and then still dunks a few on LEGEND
+  const HEAD = [0, 4, 8, 11, 14], SMALL = [1, 1, 1, 0.96, 0.92];
   const lvl = () => R.score + HEAD[tier()];
   // early dives get a wider (invisible) dunk zone so new players land a few
   const assist = () => clamp(1 - lvl() / 14, 0, 1);
