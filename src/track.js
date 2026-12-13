@@ -106,18 +106,21 @@
       tall: D.tall, plat: platform(), lv: lvAll(), bread: SAVE.bread, sound: SAVE.sfx, music: SAVE.music, load_s: now() });
   });
   D.on('mode', (m) => { where = m; if (m !== 'play') send('screen', { name: m }); });
-  D.on('overlay', (o) => { if (o === 'howto' || o === 'daily') send('screen', { name: o }); });
+  D.on('overlay', (o) => { if (o === 'howto' || o === 'daily' || o === 'tiers') send('screen', { name: o }); });
   D.on('story', (e) => { where = 'story'; send('story', e); });
   D.on('lesson', (g) => send('lesson_done', { game: g, secs: Math.round(secs + now() - shown) }));
   D.on('run', (e) => {
     runs++;
     run = { game: e.game, frames: frames, t: now(), wins: S.num('race_wins') };
-    send('run_start', { game: e.game, again: e.again, lv: S.level(e.game), gear: gear(), day: dayNo(), t: Math.round(now() - t0) });
+    send('run_start', { game: e.game, again: e.again, lv: S.level(e.game), gear: gear(), day: dayNo(), t: Math.round(now() - t0), diff: S.R.diff });
   });
   D.on('bank', (e) => {
     const R = S.R, g = e.game, lv = S.level(g), fps = run ? (frames - run.frames) / Math.max(0.1, now() - run.t) : 0;
+    // end: what ended it (the obstacle, the move; ANALYTICS.md lists them), foe: in WRESTLE, the rival's style
+    const over = e.how === 'over';
     send('run_end', { game: g, how: e.how, score: R.score, best: S.num(g + '_best'), new_best: e.best, secs: R.time,
-      bread: R.bread, cont: R.continued, lv: lv, fps: Math.round(fps), mouse: !!D.ptr.mouse });
+      bread: R.bread, cont: R.continued, lv: lv, fps: Math.round(fps), mouse: !!D.ptr.mouse, diff: R.diff, skill: e.skill,
+      end: over ? R.end : undefined, foe: over ? R.foe : undefined });
     if (lv > e.was) send('level_up', { game: g, lv: lv });
     if (g === 'race' && run && S.num('race_wins') > run.wins) send('race_win', { first: S.num('race_wins') === 1, secs: R.time });
     openIds().filter((id) => known.open.indexOf(id) < 0).forEach((id) => send('unlock', { game: id, day: dayNo() }));

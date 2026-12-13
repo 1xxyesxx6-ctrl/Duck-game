@@ -7,7 +7,7 @@
 (function () {
   'use strict';
   const D = window.DDD, W = D.world, AU = D.audio, ctx = D.ctx, RG = D.A.meta.wrestle;
-  const { R, SAVE, TAU, clamp, lerp, rand, pick, addBread, stat, say, learned, vibrate, gameOver } = D.kit;
+  const { R, SAVE, TAU, clamp, lerp, rand, pick, addBread, stat, say, learned, vibrate, gameOver, tier } = D.kit;
 
   // ---------------------------------------------------------------- the ring (its measures come with its drawing)
   const X0 = RG.x0, MAT = W.DECK + RG.stand;                // they stand on the mat, as low as the coach's bucket
@@ -34,8 +34,11 @@
     ['pink', 'mask_blue', 'PINK PANIC', 'fast'], ['mallard', 'mask_black', 'THE MALLARD', 'grabber'],
     ['swamp', 'mask_purple', 'SWAMP KING', 'bully'], ['ninja', 'mask_green', 'NIGHT DUCK', 'sneaky'],
     ['gold', 'mask_black', 'GOLDEN BEAK', 'champ']];
-  // n: rivals pushed out so far. Later ones get ready quicker, stay dizzy less, feint, and are heavier to shove
-  const hard = (n) => clamp(n / 9, 0, 1);
+  // n: rivals pushed out so far. Later ones get ready quicker, stay dizzy less, feint, and are heavier to shove. A harder
+  // tier counts HEAD more: on LEGEND the first one is as quick as the seventh on NORMAL (the tenth is as quick as they get)
+  const HEAD = [0, 1, 2, 4, 6];
+  const climb = (n) => n + HEAD[tier()];
+  const hard = (n) => clamp(climb(n) / 9, 0, 1);
   const my = (k, d) => (him.style && him.style[k]) || d;   // the rival's own measure, or d
   const T = {
     idle: (n) => rand(lerp(0.85, 0.42, hard(n)), lerp(1.5, 0.95, hard(n))) * my('slow', 1),   // s between his moves
@@ -43,7 +46,7 @@
     gwind: (n) => lerp(0.66, 0.4, hard(n)) * my('slow', 1),   // s he crouches before he grabs
     stun: (n) => lerp(0.95, 0.52, hard(n)) * (1 + D.perks.get('dizzy')),   // s he stays dizzy after his charge bounced off (a mask: longer)
     perfect: (n) => lerp(0.32, 0.2, hard(n)),              // a shove this soon after he is dizzy is a perfect one
-    feint: (n) => (n < 2 ? 0 : lerp(0.12, 0.3, hard(n)) * my('feints', 1)),   // he rears up and does not come
+    feint: (n) => (climb(n) < 2 ? 0 : lerp(0.12, 0.3, hard(n)) * my('feints', 1)),   // he rears up and does not come
     push: (n) => lerp(0.42, 0.32, hard(n)) / my('weight', 1),   // how far a shove sends him (of TRAVEL), half again if perfect
     hit: (n) => lerp(0.30, 0.38, hard(n)),                 // how far his charge sends you when you are not dug in
   };
@@ -79,7 +82,7 @@
   }
   function rival(enter) {                                   // the next one: in over the ropes, or there already
     const [skin, face, name, style] = RIVALS[R.beaten % RIVALS.length], lap = Math.floor(R.beaten / RIVALS.length), st = STYLES[style];
-    Object.assign(him, { look: { skin: skin, face: face }, name: name + (lap ? ' ' + 'I'.repeat(lap + 1) : ''), style: st, size: st.size || 1,
+    Object.assign(him, { look: { skin: skin, face: face }, name: name + (lap ? ' ' + 'I'.repeat(lap + 1) : ''), style: st, kind: style, size: st.size || 1,
       t: 0, dx: 0, rot: 0, state: enter ? 'enter' : 'idle', next: 0, move: 'charge', second: false, whiff: false, x0: ROPE_R + 260, y0: W.DECK });
     him.next = T.idle(R.beaten);
     R.hits = 0;
@@ -131,7 +134,7 @@
     } else if (k === 'nudge') {
       R.line = Math.min(0.95, R.line + NUDGE); me.off = OFF; AU.play('thud');   // only a real shove puts him out
     } else {                                                // he was set: it bounces off him
-      R.line -= 0.1; me.off = OFF + 0.1; AU.play('bonk');
+      R.line -= 0.1; me.off = OFF + 0.1; AU.play('bonk'); R.cause = 'bounce';
       pop('HE WAS READY!', at, 52, '#9fd8ff', 0.8);
     }
   }
@@ -139,6 +142,7 @@
     const n = R.beaten, at = (me.x + him.x) / 2, slam = him.move === 'slam';
     if (me.state === 'brace') {
       R.line = slam ? R.line - SLAM.back : Math.min(0.95, R.line + BLOCK);
+      if (slam) R.cause = 'slam';
       stat('blocks', 1);
       AU.play('thud'); vibrate(slam ? 40 : 15);
       W.sparkles(at, MAT + 110, slam ? 9 : 5);
@@ -163,7 +167,7 @@
     pop('MISSED YOU!', at, 56, '#ffffff', 0.7);
   }
   function hurt(by, how, text, at) {                        // knocked back by a charge (reel) or a throw (thrown)
-    R.line -= by; R.hits++;
+    R.line -= by; R.hits++; R.cause = him.move;
     Object.assign(him, { state: 'back', t: 0 });
     Object.assign(me, { state: how, t: 0, dx: 0 });
     AU.play('bonk'); if (how === 'thrown') AU.play('whoosh');
@@ -190,7 +194,7 @@
     else if (R.beaten % 3 === 0) say(pick(['OUT OF MY RING!', 'NEXT!', 'THAT\'S MY STUDENT!']), 'old_cheer', 1.6, 0.6);
   }
   function ko() {                                           // over the ropes we go
-    Object.assign(R, { phase: 'ko', pt: 0, failPlayed: false });
+    Object.assign(R, { phase: 'ko', pt: 0, failPlayed: false, end: R.cause || 'lean', foe: him.kind });
     Object.assign(me, { state: 'out', t: 0, x0: me.x, y0: me.y });
     Object.assign(him, { state: 'win', t: 0 });
     held = false;
@@ -203,7 +207,7 @@
   function ours(dt) {
     me.t += dt;
     if (me.state === 'stand' && held && me.off <= 0 && R.phase === 'fight') brace();
-    if (me.state === 'brace' && (him.state === 'idle' || him.state === 'wind' || him.state === 'gwind')) R.line -= LEAN * dt;   // he leans on us
+    if (me.state === 'brace' && (him.state === 'idle' || him.state === 'wind' || him.state === 'gwind')) { R.line -= LEAN * dt; R.cause = 'lean'; }   // he leans on us
     if (me.state === 'stand') me.dx += (0 - me.dx) * Math.min(1, dt * 6);
     if (me.state === 'shove') {
       me.dx = (GAP - BUMP) * Math.sin(Math.PI * Math.min(1, me.t / SHOVE));

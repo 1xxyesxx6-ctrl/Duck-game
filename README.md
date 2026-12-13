@@ -25,6 +25,28 @@ then go to http://localhost:8000. Tap, click or press any key: every game uses o
 Points level the duck up in each game (Robo-Duck is level 10 at everything). Bread buys hats, glasses, capes and duck
 colours. Some things can only be won: the LAUREL for beating Robo-Duck, the red MASK for 25 ring-outs.
 
+## Difficulty
+
+Once a game's first lesson is learned, its card opens a difficulty picker. Harder difficulties open as the duck levels
+up in that game, and they train him faster: each point a run scores gives more skill toward the next level.
+
+| Difficulty | Opens at | Skill |
+| --- | --- | --- |
+| NORMAL | LV 1 | x1 |
+| HARD | LV 2 | x2 |
+| EXPERT | LV 4 | x3 |
+| MASTER | LV 6 | x4 |
+| LEGEND | LV 8 | x5 |
+
+On a harder difficulty a run starts as if it were already further on: what comes later in a run comes sooner and
+faster. In DIVE the ring is smaller too, and in SWIM, EXPERT and up are quicker still. In WRESTLE the rivals get
+ready quicker, stay dizzy less, fake more and are heavier to shove. In RACE, Robo-Duck is faster (the race's swim,
+bike and dive legs play the same on every difficulty).
+The game remembers the difficulty last picked in each game, and AGAIN keeps it.
+
+The game-over panel counts up the skill the run gave (+21 SKILL, EXPERT x3) and fills the game's level bar; the bar
+flashes gold at a level up. A new difficulty opening is news on the panel, like a level up.
+
 ## Coming back each day
 
 - **DAILY BREAD.** A gift the first time the game is opened each day. It grows over seven steps (20, 30, 40, 50, 60, 80
@@ -95,9 +117,14 @@ Changes to original files:
   - The PLAY STATS switch in SETTINGS, and two rows in STATS: days played and daily goals. The STATS counters go in
     two columns when there are more than 16 of them.
   - A key press on the home screen goes to an open panel instead of starting a run under it.
-- `src/games/dive.js`, `src/games/swim.js`, `src/games/bike.js`: where the gear changes the game, and what comes
-  further on in each (see the table above). The first dives, swims and roofs play as before.
-- `src/games/race.js` marks race day, so the lessons leave their new obstacles out of it.
+  - The difficulty picker, the skill each difficulty gives, and the skill count and level bar on the game-over panel.
+    The game-over panel is taller for them.
+  - Each run's difficulty for the games: `D.kit.tier()` gives 0 (NORMAL) to 4 (LEGEND), and always 0 in a race's legs.
+- `src/games/dive.js`, `src/games/swim.js`, `src/games/bike.js`: where the gear changes the game, what comes
+  further on in each (see the table above), how far on a harder difficulty starts, and what ended each run for the
+  play stats. The first dives, swims and roofs play as before on NORMAL.
+- `src/games/race.js` marks race day, so the lessons leave their new obstacles out of it, and makes Robo-Duck faster
+  on a harder difficulty.
 
 ## Tools
 
@@ -106,14 +133,16 @@ Changes to original files:
 - `tools/art_kit.py` is the drawing kit the original art was made with, recovered from the original project.
   `python3 tools/check_art.py` draws the original sheets again in a temporary folder and checks that they match the
   ones in `assets/`.
-- `node tools/play_test.js [race|wrestle|bike|swim|dive|lessons|all] [--runs N] [--size WxH] [--shots DIR]` plays the
-  games in a headless browser with robot players, in real time with uneven frame times, and fails on any error in the
-  page. Wrestling is also lost on purpose, continued through the ad, and lost again (`--quit N`: after N ring-outs;
-  `--react MIN,MAX`: how slowly the robot reacts, in seconds). The lessons are played for up to `--secs S` each.
-  Runs alternate between 1280x720 and a 390x844 phone. `--shots` saves screenshots, including the first time each new
-  obstacle comes. It needs Playwright.
+- `node tools/play_test.js [race|wrestle|bike|swim|dive|lessons|all] [--runs N] [--size WxH] [--shots DIR] [--tier T]`
+  plays the games in a headless browser with robot players, in real time with uneven frame times, and fails on any
+  error in the page. Wrestling is also lost on purpose, continued through the ad, and lost again (`--quit N`: after N
+  ring-outs; `--react MIN,MAX`: how slowly the robot reacts, in seconds). The lessons are played for up to `--secs S`
+  each. Runs alternate between 1280x720 and a 390x844 phone. `--shots` saves screenshots, including the first time
+  each new obstacle comes. `--tier T` plays on a difficulty, 0 (NORMAL) to 4 (LEGEND), with the level it needs. Each
+  run's line says what ended it. It needs Playwright.
 - `node tools/meta_test.js [--sdk PATH]` checks the daily goals and DAILY BREAD, with the clock moved on by days. It
-  checks each item's effect in its game, and every play stats event, including that PLAY STATS off sends nothing. With
+  checks each item's effect in its game, the difficulty picker and the skill each difficulty gives, and every play
+  stats event, including what ended each run and that PLAY STATS off sends nothing. With
   `--sdk` (ByteBrew's `dist/ByteBrewSDK.js` from the npm package `bytebrew-web-sdk@1.0.1`), it also runs ByteBrew's real
   script against a stand-in for its server. It needs Playwright.
 
@@ -126,4 +155,4 @@ demo ads instead.
 ## Still planned
 
 - An item pack: new things to win and buy.
-- Levels that change how the duck plays (worn gear does now).
+- Levels that change how the duck plays (worn gear does now, and each level opens harder difficulties).

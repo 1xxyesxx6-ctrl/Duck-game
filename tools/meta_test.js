@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* Duck Dunk Diving - checks what brings players back, and the play stats, in a headless browser: the daily goals and
-   DAILY BREAD (with the clock moved on a day, then days, at a time), the gear that helps in each game, and the events
-   the game records.
+   DAILY BREAD (with the clock moved on a day, then days, at a time), the gear that helps in each game, the difficulty
+   picker and the skill it gives, and the events the game records.
 
    node tools/meta_test.js [--sdk PATH]
 
@@ -395,7 +395,88 @@ async function stats(browser) {
   return errors;
 }
 
-// ---------------------------------------------------------------- 5. ByteBrew: the real script, a stand-in for its server
+// ---------------------------------------------------------------- 5. difficulty: the picker, the levels that open it, the skill it gives, what ends a run
+async function tiers(browser) {
+  console.log('difficulty');
+  const { page, errors } = await open(browser, { qs: '?stats=log' });
+  const r = await page.evaluate(() => {
+    const D = DDD, S = D.debug.SAVE, P = D.debug.overlays.tiers, pts = (lv) => 5 * lv * (lv - 1), out = {};
+    Object.assign(S.stats, { dive_best: 9, swim_best: 12, bike_best: 6, wrestle_best: 4, race_best: 20, runs: 9,
+      dive_pts: pts(9) - 10, swim_pts: pts(4), bike_pts: pts(2) + 4, wrestle_pts: 0, race_pts: pts(8) });
+    Object.assign(S, { intro: true, told: { dive: true, swim: true, bike: true, race: true } });
+    const card = (id) => {                                  // its card on the training page
+      D.debug.G.overlay = null; D.debug.setMode('train');
+      D.debug.pages.train.btns.find((b) => b.item && b.item.id === id).on(); D.debug.step(0.2);
+    };
+    card('bike');                                           // LV 2: NORMAL and HARD open
+    out.picker = { ov: D.game.overlay, rows: P.btns.length };
+    P.btns[2].on(); D.debug.step(0.1);
+    out.shut = { ov: D.game.overlay, mode: D.game.mode, toast: D.game.toast && D.game.toast.text };
+    card('wrestle');                                        // not learned yet: its lesson starts at once
+    out.lesson = { mode: D.game.mode, ov: D.game.overlay, diff: D.debug.R.diff };
+    S.told.wrestle = true;
+    card('dive'); P.btns[2].on(); D.debug.step(0.2);         // EXPERT, at LV 8
+    const R = D.debug.R, p0 = S.stats.dive_pts;
+    out.expert = { mode: D.game.mode, diff: R.diff, saved: S.diff.dive, say: D.debug.coach.say };
+    R.score = 7; D.debug.gameOver(); D.debug.step(2.5);      // the panel counts the skill up
+    out.gain = { pts: S.stats.dive_pts - p0, skill: R.skill, news: R.news.slice() };
+    D.debug.G.overlay = null; D.debug.startRun();            // AGAIN
+    out.again = D.debug.R.diff;
+    S.stats.bike_pts = 58; D.debug.G.overlay = null;         // BIKE LV 3, 3 points on HARD: LV 4 opens EXPERT
+    D.debug.startRun('bike', 1); D.debug.R.score = 3; D.debug.gameOver();
+    out.opens = { news: D.debug.R.news.slice(), pts: S.stats.bike_pts };
+    S.diff.wrestle = 4; D.debug.G.overlay = null; D.debug.startRun('wrestle');   // saved above its level: the highest open one
+    out.capped = D.debug.R.diff;
+    const robo = (t) => { D.debug.G.overlay = null; D.debug.startRun('race', t); return D.games.find((g) => g.id === 'race').test.S.robo.slice(); };
+    out.robo = [robo(0), robo(4)];
+    // what ended a run, from a run nobody plays well
+    const run = (id, t, play, secs) => {
+      D.debug.G.overlay = null; D.debug.startRun(id, t);
+      for (let i = 0; i < secs * 10 && D.game.overlay !== 'over'; i++) { play(i); D.debug.step(0.1); }
+      return D.game.overlay === 'over' ? __ev('run_end').slice(-1)[0] : 'still going';
+    };
+    out.swim = run('swim', 4, (i) => { if (!i) { D.input('keydown'); D.input('keyup'); } }, 60);
+    out.bike = run('bike', 1, (i) => { if (!i) D.input('keydown'); }, 60);
+    out.dive = run('dive', 2, (i) => { if (i === 8) D.input('keydown'); if (i === 9) D.input('keyup'); }, 20);
+    out.wrestle = run('wrestle', 0, (i) => { if (!i) D.input('keydown'); }, 90);
+    D.input('keyup');
+    // dropped straight down onto the beach ball, with no wind: he must not bounce on it for ever
+    D.debug.G.overlay = null; D.debug.startRun('dive', 0); D.debug.step(0.6);
+    D.input('keydown'); D.debug.step(0.3); D.input('keyup'); D.debug.step(1 / 60);
+    const R2 = D.debug.R, duck = R2.duck;
+    Object.assign(R2, { wind: 0, ball: { x: 600, sq: 0, ph: 0 }, gulls: [], hoop: null, gold: null });
+    Object.assign(duck, { x: 600, y: 300, vx: 0, vy: -200 });
+    let t = 0;
+    for (; t < 20 && R2.phase === 'fly'; t += 0.1) D.debug.step(0.1);
+    out.ball = { phase: R2.phase, secs: +t.toFixed(1), bounces: R2.ball.n, end: R2.end };
+    out.start = __ev('run_start').filter((e) => e.game === 'dive')[0];
+    out.end = __ev('run_end').filter((e) => e.game === 'dive')[0];
+    out.screens = __ev('screen').map((e) => e.name);
+    return out;
+  });
+  check('a learned game opens the picker: five difficulties and BACK', r.picker.ov === 'tiers' && r.picker.rows === 6, r.picker);
+  check('a shut difficulty says the level it opens at, and starts nothing', r.shut.ov === 'tiers' && r.shut.mode === 'train' && r.shut.toast === 'REACH LV 4 IN BIKE', r.shut);
+  check('a game not learned yet starts its lesson at once, on NORMAL', r.lesson.mode === 'play' && !r.lesson.ov && r.lesson.diff === 0, r.lesson);
+  check('EXPERT picked, kept in the save, and the coach says what it is worth', r.expert.mode === 'play' && r.expert.diff === 2 && r.expert.saved === 2 &&
+    r.expert.say.indexOf('EXPERT: x3 SKILL!|') === 0, r.expert);
+  check('7 points on EXPERT train 21, and LV 8 to 9 is news', r.gain.pts === 21 && r.gain.skill === 21 && r.gain.news.indexOf('LEVEL UP!') >= 0, r.gain);
+  check('AGAIN keeps the difficulty', r.again === 2, r.again);
+  check('a difficulty that opens is news', r.opens.news.indexOf('EXPERT UNLOCKED!') >= 0 && r.opens.pts === 64, r.opens);
+  check('a saved difficulty above the level plays the highest open one', r.capped === 0, r.capped);
+  check('RACE on LEGEND: Robo-Duck 16% faster', r.robo[1].every((t, i) => near(t, r.robo[0][i] * 0.84, 1e-9)), r.robo);
+  const ended = (e, list) => e !== 'still going' && list.indexOf(e.end) >= 0;
+  check('swim: run_end says which junk ended it (LEGEND asked for at LV 4: EXPERT played)', ended(r.swim, ['crate', 'pipe', 'tyre', 'bag', 'fish', 'jelly', 'anchor']) && r.swim.diff === 2, r.swim);
+  check('bike: a gap, a box or a landing', ended(r.bike, ['gap', 'noramp', 'box', 'landing', 'pigeon']) && r.bike.diff === 1, r.bike);
+  check('dive: short, long, the rim, a gull or the ball', ended(r.dive, ['short', 'long', 'rim', 'gull', 'ball']), r.dive);
+  check('wrestle: his move, and his style', ended(r.wrestle, ['lean', 'charge', 'double', 'slam', 'grab', 'trick', 'bounce']) && r.wrestle.foe === 'plain', r.wrestle);
+  check('dive: the beach ball bounces him on, three times at most, never for ever', r.ball.phase !== 'fly' && r.ball.bounces >= 1 && r.ball.bounces <= 3, r.ball);
+  check('run_start and run_end say the difficulty and the skill', r.start.diff === 2 && r.end.diff === 2 && r.end.skill === 21 && !('end' in r.end), [r.start, r.end]);
+  check('screen: tiers', r.screens.indexOf('tiers') >= 0, r.screens);
+  await page.close();
+  return errors;
+}
+
+// ---------------------------------------------------------------- 6. ByteBrew: the real script, a stand-in for its server
 async function bytebrew(browser) {
   console.log('ByteBrew');
   const errors = [];
@@ -466,7 +547,7 @@ let PORT;
   const browser = await chromium.launch();
   const errors = [];
   try {
-    for (const part of [goals, bread, gear, stats, bytebrew]) {
+    for (const part of [goals, bread, gear, stats, tiers, bytebrew]) {
       const e = await part(browser);
       if (e.length) { fails++; console.log('  ERRORS IN THE PAGE:\n    ' + e.join('\n    ')); }
       errors.push(...e);

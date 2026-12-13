@@ -12,8 +12,9 @@
   const eob = W.easeOutBack;
 
   // ---------------------------------------------------------------- save data
-  // own: ids of bought or earned items, wear: the item per slot, stats: counters, told: games whose first lesson is done
-  const SAVE = { v: 2, bread: 0, own: [], wear: {}, stats: {}, told: {}, intro: false, sfx: true, music: true, vib: true, share: true };
+  // own: ids of bought or earned items, wear: the item per slot, stats: counters, told: games whose first lesson is done,
+  // diff: the tier last picked in each game
+  const SAVE = { v: 2, bread: 0, own: [], wear: {}, stats: {}, told: {}, diff: {}, intro: false, sfx: true, music: true, vib: true, share: true };
   const item = (id) => D.ITEMS.find((it) => it.id === id);
   const owned = (it) => (!it.price && !it.need) || SAVE.own.indexOf(it.id) >= 0;
   // saves from when diving was the only game: one best score, and the glasses were hats
@@ -51,6 +52,14 @@
   const level = (id) => levelOf(num(id + '_pts'));
   const toNext = (id) => { const l = level(id); return (num(id + '_pts') - 5 * l * (l - 1)) / (10 * l); };   // 0..1 of the way
   console.assert([0, 9, 10, 29, 30, 449, 450].map(levelOf).join() === '1,1,2,2,3,9,10', 'levels drifted');
+
+  // ---------------------------------------------------------------- difficulty
+  // a game's harder tiers open as he levels up in it (lv). Each starts further along the game's own climb (the games ask
+  // D.kit.tier()) and trains him more: every point scored on it counts `skill` times towards his level
+  const TIERS = (D.TIERS = [{ name: 'NORMAL', lv: 1, skill: 1 }, { name: 'HARD', lv: 2, skill: 2 }, { name: 'EXPERT', lv: 4, skill: 3 },
+    { name: 'MASTER', lv: 6, skill: 4 }, { name: 'LEGEND', lv: 8, skill: 5 }]);
+  const tiersOpen = (id) => TIERS.filter((t) => level(id) >= t.lv).length;
+  const tierOf = (id) => clamp(Math.floor(+SAVE.diff[id]) || 0, 0, tiersOpen(id) - 1);   // the last one picked, if open
 
   // ---------------------------------------------------------------- state
   const GAMES = (D.games = []);
@@ -161,12 +170,12 @@
   }
   function dim(a) { ctx.fillStyle = 'rgba(30,16,52,' + a + ')'; ctx.fillRect(0, 0, D.W, D.H); }
   const fit = (str, size, w) => Math.min(size, (size * w) / D.textW(str, size));    // the text size that fits into w
-  // a bar centred on (x, y), filled to k = 0..1, with a label on it
-  function bar(x, y, w, h, k, label) {
+  // a bar centred on (x, y), filled to k = 0..1 (in green, or in fill), with a label on it
+  function bar(x, y, w, h, k, label, fill) {
     const l = x - w / 2, t = y - h / 2, o = 6;
     ctx.fillStyle = '#1a1420'; ctx.fillRect(l - o, t - o, w + 2 * o, h + 2 * o);
     ctx.fillStyle = '#4a3f5c'; ctx.fillRect(l, t, w, h);
-    ctx.fillStyle = '#7ad25f'; ctx.fillRect(l, t, w * clamp(k, 0, 1), h);
+    ctx.fillStyle = fill || '#7ad25f'; ctx.fillRect(l, t, w * clamp(k, 0, 1), h);
     D.text(label, x, y, fit(label, h * 0.66, w - 20), '#ffffff');
   }
   // a big page (training, stats, shop); returns the edges of its panel
@@ -281,7 +290,7 @@
     layout() {
       const P = page(train), list = lessons(), cols = D.tall ? 2 : Math.max(4, Math.ceil(list.length / 2)), bw = Math.min(440, train.pw / 2 - 60);
       train.btns = grid(list, P.left + 50, P.right - 50, P.top + 232, P.bottom - 172, cols, Math.ceil(list.length / cols), 1.5, drawLesson, (g) => {
-        if (isOpen(g)) return startRun(g.id);
+        if (isOpen(g)) return SAVE.told[g.id] ? openTiers(g) : startRun(g.id);
         refuse(train.btns.find((b) => b.item === g), g.soon ? 'COMING SOON!' : g.need.text.replace('|', ' ') + ' FIRST');
       });
       train.btns.push(
@@ -360,11 +369,16 @@
     },
   };
   function setView(v) { if (W.view !== v || W.cam.x) W.layout(v); }
-  function startRun(id) {                               // no id: the same game again
+  // no id: the same game again. tier: the one picked (none: the last one). A lesson is always NORMAL.
+  // skill: what the run has trained him; xp0: his level in the game when it began (and how far to the next, after the point)
+  function startRun(id, tier) {
     const again = !!game && (!id || id === game.id);
     game = GAMES.find((g) => g.id === id) || game || GAMES[0];
+    if (tier !== undefined) { SAVE.diff[game.id] = tier; save(); }
+    const diff = SAVE.told[game.id] ? tierOf(game.id) : 0;
     for (const k in R) delete R[k];
-    Object.assign(R, { score: 0, bread: 0, time: 0, banked: 0, gift: 0, news: [], continued: false, doubled: false, shut: GAMES.filter((g) => !isOpen(g)) });
+    Object.assign(R, { score: 0, bread: 0, time: 0, banked: 0, gift: 0, news: [], continued: false, doubled: false, shut: GAMES.filter((g) => !isOpen(g)),
+      diff: diff, skill: 0, xp0: level(game.id) + toNext(game.id) });
     setView(game.view || W.TOWER);
     G.mode = 'play'; G.overlay = null; G.modeT = 0;
     game.start();
@@ -374,32 +388,39 @@
     AU.play('quack');
     coach.say = null;
     emit('run', { game: game.id, again: again });
-    if (SAVE.told[game.id]) say(pick(['AGAIN! FROM THE TOP!', 'SHOW ME, KID.', 'THE TRIATHLON WON\'T WAIT!']), 'old_talk', 1.6);
+    const T = TIERS[diff];
+    if (!SAVE.told[game.id]) return;
+    if (diff) say(T.name + ': x' + T.skill + ' SKILL!|' + pick(['SHOW ME, KID.', 'NO MERCY NOW.', 'MAKE IT COUNT!']), 'old_talk', 2);
+    else say(pick(['AGAIN! FROM THE TOP!', 'SHOW ME, KID.', 'THE TRIATHLON WON\'T WAIT!']), 'old_talk', 1.6);
   }
   // write the run into the stats. A continued run ends twice, so only what is new counts
   function bank() {
-    const id = game.id, was = level(id);
+    const id = game.id, was = level(id), gain = (R.score - R.banked) * TIERS[R.diff || 0].skill;
     if (!R.continued) stat('runs', 1);
-    stat(id + '_pts', R.score - R.banked);
+    stat(id + '_pts', gain);
     R.banked = R.score;
+    R.skill += gain;
     R.gift = 0; R.news = [];                            // news: the ribbon on the game-over panel tells them in turn, the rarest first
     const best = R.score > num(id + '_best');
     if (best) { record(id + '_best', R.score); AD.happy(); }
     R.shut = R.shut.filter((g) => { if (isOpen(g)) R.news.push(g.name + ' UNLOCKED!'); return !isOpen(g); });
     D.ITEMS.filter((it) => it.need && !owned(it) && met(it.need)).forEach((it) => { SAVE.own.push(it.id); R.news.push('NEW: ' + it.name + '!'); });
     for (let l = was + 1; l <= level(id); l++) R.gift += 10 * l;
+    TIERS.forEach((t) => { if (t.lv > was && t.lv <= level(id)) R.news.push(t.name + ' UNLOCKED!'); });
     if (R.gift) { SAVE.bread += R.gift; R.news.push('LEVEL UP!'); }
     if (best) R.news.push('NEW BEST!');
     const extra = Math.round((R.bread - (R.bonused || 0)) * D.perks.get('bread'));    // bread gear: a share on top of what the run found
     if (extra > 0) { SAVE.bread += extra; R.bread += extra; R.news.push('GEAR BONUS +' + extra); }
     R.bonused = R.bread;
-    emit('bank', { game: id, how: R.phase === 'over' ? 'over' : 'quit', best: best, was: was, extra: extra });
+    R.xp1 = level(id) + toNext(id);
+    emit('bank', { game: id, how: R.phase === 'over' ? 'over' : 'quit', best: best, was: was, extra: extra, skill: gain });
     save();
   }
   function gameOver() {
     R.phase = 'over';
     bank();
     AD.gameplayStop();
+    over.lv = Math.floor(R.xp0); over.flash = -9;       // the level the bar starts at, and no flash yet
     openOverlay('over');
   }
 
@@ -411,10 +432,11 @@
       const showC = !R.continued, showD = R.bread > 0 && !R.doubled;
       const rows = (showC ? 1 : 0) + (showD ? 1 : 0) + 1;
       o.tip = D.overTip ? D.overTip(game) : '';
-      o.ph = 556 + rows * 132 + (o.tip ? 60 : 0);
-      o.cx = D.W / 2; o.cy = D.H / 2 + 16; o.u = uiScale(o.pw, o.ph);
+      o.ph = 630 + rows * 132 + (o.tip ? 60 : 0);
+      // a wide screen draws it as laid out, or smaller where it would not fit (all three rows of buttons and a tip)
+      o.cx = D.W / 2; o.cy = D.H / 2 + 16; o.u = D.tall ? uiScale(o.pw, o.ph) : Math.min(1, (D.H - 70) / o.ph);
       const bw = o.pw - 110, hw = (bw - 24) / 2;
-      let y = o.cy - o.ph / 2 + 556 + (o.tip ? 60 : 0);
+      let y = o.cy - o.ph / 2 + 630 + (o.tip ? 60 : 0);
       o.btns = [];
       if (showC) { o.btns.push(Btn({ x: o.cx, y: y, w: bw, h: 116, color: 'green', icon: 'tv', label: 'CONTINUE', size: 44, on: doContinue })); y += 132; }
       if (showD) { o.btns.push(Btn({ x: o.cx, y: y, w: bw, h: 116, color: 'green', icon: 'tv', label: 'x2 BREAD', size: 44, on: doDouble })); y += 132; }
@@ -433,8 +455,8 @@
       D.text('BEST ' + num(id + '_best'), o.cx - q, top + 384, 40, '#ffffff');
       D.spr('bread', o.cx + q - bw / 2 - 12, top + 382, 0.62);
       D.text(bt, o.cx + q + 30, top + 384, 46, '#ffffff');
-      bar(o.cx, top + 458, o.pw - 130, 46, toNext(id), game.name + ' LV ' + level(id) + (R.gift ? '  +' + R.gift + ' BREAD' : ''));
-      if (o.tip) D.text(o.tip, o.cx, top + 530, fit(o.tip, 34, o.pw - 110), '#9fd8ff');
+      trained(o, top + 462);
+      if (o.tip) D.text(o.tip, o.cx, top + 604, fit(o.tip, 34, o.pw - 110), '#9fd8ff');
       o.btns.forEach(drawBtn);
       const k = clamp((G.ovT - 0.25) / 0.3, 0, 1);
       if (R.news.length && k > 0) {
@@ -445,6 +467,20 @@
       ctx.restore();
     },
   };
+  // what the run trained him: +N SKILL counting up (with the tier it was worth more on), and his level bar filling from where
+  // the run began to where he is now. Each level he passes flashes the bar gold, with a ding
+  function trained(o, y) {
+    const T = TIERS[R.diff || 0], k = clamp((G.ovT - 0.3) / 1.2, 0, 1), e = 1 - Math.pow(1 - k, 3);
+    const at = R.xp0 + (R.xp1 - R.xp0) * e, lv = Math.floor(at + 1e-9);
+    if (lv > o.lv) { o.lv = lv; o.flash = D.t; AU.play('buy'); vibrate(20); }
+    const big = '+' + Math.round(R.skill * e) + ' SKILL', tag = R.diff ? '  ' + T.name + ' x' + T.skill : '';
+    const f = Math.min(1, (o.pw - 110) / (D.textW(big, 56) + D.textW(tag, 34))), w = D.textW(big, 56 * f) + D.textW(tag, 34 * f);
+    D.text(big, o.cx - w / 2, y, 56 * f, '#9cf27a', 'left');
+    if (tag) D.text(tag, o.cx + w / 2, y + 4, 34 * f, '#9fd8ff', 'right');
+    const up = D.t - o.flash < 0.5;                     // just passed a level: the bar full and gold for a moment
+    bar(o.cx, y + 72, o.pw - 130, 46, up ? 1 : at - lv, up ? 'LEVEL UP! LV ' + lv : game.name + ' LV ' + lv + (R.gift && lv > Math.floor(R.xp0) ? '  +' + R.gift + ' BREAD' : ''),
+      up ? '#ffc23a' : null);
+  }
   function leaveOver(fn) {
     const go = () => { G.overlay = null; fn(); };
     // midgame ad at this natural break, but not on the first couple of runs
@@ -527,6 +563,50 @@
       ctx.restore();
     },
   };
+
+  // ================================================================ TIERS: how hard a game is to be, the harder tiers opening with his level
+  // in it. Tapping an open one starts the run; the last one picked is orange (AGAIN plays it, and so does a key)
+  const tiers = {
+    game: null,
+    layout() {
+      const P = tiers;
+      P.pw = Math.min(D.W - 50, 820); P.ph = 300 + (TIERS.length - 1) * 112 + 232; P.cx = D.W / 2; P.cy = D.H / 2;
+      P.u = D.tall ? uiScale(P.pw, P.ph) : Math.min(1, (D.H - 50) / P.ph);
+      const top = P.cy - P.ph / 2;
+      P.btns = TIERS.map((t, i) => Btn({ x: P.cx, y: top + 300 + i * 112, w: P.pw - 110, h: 100, tier: i, draw: drawTier, on: () => pickTier(i) }));
+      P.btns.push(Btn({ x: P.cx, y: top + P.ph - 96, w: Math.min(420, P.pw - 160), h: 112, color: 'grey', label: 'BACK', size: 42, on: () => { G.overlay = null; } }));
+    },
+    onKey() { pickTier(tierOf(tiers.game.id)); },
+    draw() {
+      const P = tiers, g = P.game, top = P.cy - P.ph / 2, sub = 'HARDER TIERS TRAIN YOU FASTER';
+      ctx.save(); popIn(P.cx, P.cy, G.ovT, P.u);
+      panel(P.cx, P.cy, P.pw, P.ph);
+      D.text(g.name, P.cx, top + 86, 84, '#ffd640');
+      bar(P.cx, top + 168, P.pw - 130, 46, toNext(g.id), 'LV ' + level(g.id));
+      D.text(sub, P.cx, top + 228, fit(sub, 32, P.pw - 110), '#9fd8ff');
+      P.btns.forEach(drawBtn);
+      ctx.restore();
+    },
+  };
+  function openTiers(g) { tiers.game = g; openOverlay('tiers'); }
+  function pickTier(i) {
+    const g = tiers.game, b = tiers.btns[i];
+    if (i >= tiersOpen(g.id)) return refuse(b, 'REACH LV ' + TIERS[i].lv + ' IN ' + g.name);
+    G.overlay = null;
+    startRun(g.id, i);
+  }
+  // a tier's row: its name, a star for each step up, and what a point is worth on it (shut: the level it opens at)
+  function drawTier(b) {
+    const t = TIERS[b.tier], id = tiers.game.id, open = b.tier < tiersOpen(id), last = open && b.tier === tierOf(id);
+    if (b.shake > 0) b.shake = Math.max(0, b.shake - G.dt);
+    const x = b.x + (b.shake > 0 ? Math.sin(b.shake * 60) * 10 * (b.shake / 0.4) : 0), k = (b.h * b.sc) / 112;
+    const cy = b.y - 6 * k + (open && b.state === 'pressed' ? 7 * k : 0), l = x - b.w / 2, r = x + b.w / 2;
+    drawBtn(Object.assign({}, b, { x: x, draw: null, label: '', color: last ? 'orange' : open ? 'blue' : 'grey', state: open ? b.state : 'normal' }));
+    const sx = l + 58 + Math.max.apply(null, TIERS.map((o) => D.textW(o.name, 40)));     // the stars line up after the longest name
+    D.text(t.name, l + 36, cy, 40, open ? '#ffffff' : '#d6d0e2', 'left');
+    for (let i = 0; i <= b.tier; i++) D.spr('ic_star', sx + i * 26, cy, 0.4, 0.4, 0, open ? 1 : 0.4);
+    D.text(open ? 'x' + t.skill + ' SKILL' : 'LV ' + t.lv, r - 36, cy, 36, open ? '#ffd640' : '#9fd8ff', 'right');
+  }
 
   // ================================================================ SHOP
   const shop = {
@@ -666,7 +746,7 @@
   // ================================================================ modes, input, loop
   // a page has layout() (runs again when the window changes), draw() and btns; u: how much bigger it is drawn than laid out
   const PAGES = { home: home, train: train, stats: stats, play: play, shop: shop, settings: sett };
-  const OVERLAYS = { over: over, pause: pause, howto: howto };
+  const OVERLAYS = { over: over, pause: pause, howto: howto, tiers: tiers };
   function setMode(m) {
     G.mode = m; G.modeT = 0; G.overlay = null;
     setView(W.TOWER);
@@ -722,7 +802,7 @@
     } else if (type === 'keydown') {
       if (playing) game.down();
       else if (G.mode === 'home' && !G.overlay) click(home.btns[0]);
-      else if (G.mode === 'train') startRun();
+      else if (G.mode === 'train' && !G.overlay) startRun();
       else if (G.overlay === 'over') click(over.btns[over.btns.length - 2]);
       else if (G.overlay === 'pause') closePause();
       else if (G.overlay && OVERLAYS[G.overlay].onKey) OVERLAYS[G.overlay].onKey();
@@ -815,12 +895,14 @@
   });
 
   // what a mini game gets to work with
+  // tier(): the run's tier, 0 (NORMAL) to 4; always 0 in the lessons' legs of a race (the race has tiers of its own)
   D.kit = { R: R, SAVE: SAVE, TAU: TAU, clamp: clamp, lerp: lerp, rand: rand, pick: pick, addBread: addBread, stat: stat, record: record,
-    say: say, learned: learned, hint: hint, vibrate: vibrate, gameOver: gameOver };
+    say: say, learned: learned, hint: hint, vibrate: vibrate, gameOver: gameOver, tier: () => (R.race ? 0 : R.diff || 0) };
   // what the daily goals and play stats build on
   D.shell = { G: G, R: R, SAVE: SAVE, PAGES: PAGES, OVERLAYS: OVERLAYS, Btn: Btn, drawBtn: drawBtn, panel: panel, popIn: popIn, uiScale: uiScale,
     fit: fit, bar: bar, cardBox: cardBox, toast: toast, after: after, save: save, num: num, stat: stat, level: level, toNext: toNext,
-    isOpen: isOpen, lessons: lessons, owned: owned, openOverlay: openOverlay, setMode: setMode, game: () => game, ROBO: ROBO };
+    isOpen: isOpen, lessons: lessons, owned: owned, openOverlay: openOverlay, setMode: setMode, game: () => game, ROBO: ROBO,
+    TIERS: TIERS, tierOf: tierOf, tiersOpen: tiersOpen };
 
   // ---------------------------------------------------------------- boot
   D.onResize = function () {

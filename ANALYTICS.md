@@ -48,11 +48,11 @@ Text values are single words: letters, digits, `_`, `+` and `-`. Yes and no are 
 | --- | --- | --- |
 | `session_start` | Each visit, once the game has loaded | `new` (first visit on this save), `day` (days since the first visit), `days` (days played), `session` (visits so far), `away` (days since the last visit), `dev` (`desktop`, `phone`, `tablet`), `tall` (a portrait screen), `plat` (`crazygames`, `claude`, `local`, `web`), `lv` (level over all games), `bread`, `sound`, `music`, `load_s` (seconds to load) |
 | `new_day` | The first visit of a calendar day | `days` |
-| `screen` | A screen or panel opens | `name`: `home`, `shop`, `stats`, `train`, `settings`, `howto`, `daily` |
+| `screen` | A screen or panel opens | `name`: `home`, `shop`, `stats`, `train`, `settings`, `howto`, `daily`, `tiers` (the difficulty picker) |
 | `story` | The intro comic starts | `first` (1: before the first run, 0: watched again from SETTINGS) |
 | `lesson_done` | A game's first lesson is learned | `game`, `secs` (seconds played this visit) |
-| `run_start` | A run starts | `game`, `again` (the same game as the last run), `lv` (level in this game), `gear` (what the duck wears that helps, as `propeller+cape`), `day`, `t` (seconds into the visit) |
-| `run_end` | A run ends, or the player quits it | `game`, `how` (`over`, `quit`), `score`, `best`, `new_best`, `secs` (run length), `bread` (found, with the gear bonus), `cont` (continued after an ad), `lv`, `fps` (frames per second: slow devices), `mouse` (played with a mouse) |
+| `run_start` | A run starts | `game`, `again` (the same game as the last run), `lv` (level in this game), `gear` (what the duck wears that helps, as `propeller+cape`), `day`, `t` (seconds into the visit), `diff` (the difficulty, below) |
+| `run_end` | A run ends, or the player quits it | `game`, `how` (`over`, `quit`), `score`, `best`, `new_best`, `secs` (run length), `bread` (found, with the gear bonus), `cont` (continued after an ad), `lv`, `fps` (frames per second: slow devices), `mouse` (played with a mouse), `diff`, `skill` (skill points the run gave: its points times the difficulty's x), `end` (what ended it, below; only when `how` is `over`), `foe` (in WRESTLE, the rival's style) |
 | `level_up` | A run levels the duck up in a game | `game`, `lv` |
 | `unlock` | A game opens | `game`, `day` |
 | `race_win` | Robo-Duck is beaten | `first`, `secs` |
@@ -68,6 +68,22 @@ Text values are single words: letters, digits, `_`, `+` and `-`. Yes and no are 
 | `session_back` | The page is shown again | `day` |
 | `error` | An error in the game's code (5 a visit at most) | `msg`, `at` (file and line), `screen` |
 
+### Difficulty
+
+`diff` is the difficulty picked for the run: 0 NORMAL, 1 HARD, 2 EXPERT, 3 MASTER, 4 LEGEND. Each opens at a level in
+its game (1, 2, 4, 6 and 8) and multiplies the skill points a run gives (x1 to x5). In RACE a harder difficulty makes
+Robo-Duck faster; the swim, bike and dive legs of a race play the same on every difficulty.
+
+### What ended the run
+
+| Game | `end` |
+| --- | --- |
+| `swim` | The junk bonked into: `crate`, `pipe`, `tyre`, `bag`, `fish`, `jelly`, `anchor` |
+| `bike` | `gap` (fell between roofs), `noramp` (fell off a roof with no ramp), `box` (slowed by a box, then fell), `landing` (landed badly), `pigeon` (knocked by a pigeon, then fell or landed badly) |
+| `dive` | `short` (fell short of the ring), `long` (flew past it), `rim` (hit the ring's rim), `gull` (knocked back by a gull), `ball` (missed after a bounce off the beach ball) |
+| `wrestle` | The rival's move that put the duck out: `charge`, `double`, `slam`, `grab`, `trick`; or `lean` (leaned on while dug in), `bounce` (a shove that bounced back). `foe` is his style: `plain`, `heavy`, `fast`, `grabber`, `bully`, `sneaky`, `champ` |
+| `race` | `won` or `lost` |
+
 ## Questions it answers
 
 | Question | Look at |
@@ -76,6 +92,9 @@ Text values are single words: letters, digits, `_`, `+` and `-`. Yes and no are 
 | How long do they play? | `session_end` `secs`, and `total` |
 | Which games do they like? | `run_start` by `game`; how often `again` is 1 (one more go); `run_end` `secs` by `game` |
 | Where do they get stuck? | `run_end` `score` and `best` by `game` and `lv`; `unlock` `day` (days until each game opens); `lesson_done` `secs` |
+| Which obstacles end runs? | `run_end` `end` by `game` and `score`: an obstacle that ends many short runs is too hard where it comes. In WRESTLE, `end` by `foe`. |
+| Do players pick harder difficulties? | `run_start` `diff` by `lv` and `game`; how often `screen` `tiers` leads to a run on a new `diff` |
+| Is a difficulty too hard? | `run_end` `score` and `secs` by `game` and `diff`; runs on a `diff` that stop soon after |
 | Where do they leave? | `session_end` `last`, and `runs` |
 | Do the daily rewards bring them back? | `daily_bread` by `step`; `goal_done` by `goal`; how many reach `goals_all` |
 | What do they want to buy? | `shop` `buy` by `item`; `cant` with `why` `bread` is an item wanted but too dear |

@@ -5,15 +5,19 @@
 (function () {
   'use strict';
   const D = window.DDD, W = D.world, AU = D.audio;
-  const { R, SAVE, TAU, clamp, lerp, rand, pick, addBread, stat, say, learned, vibrate, gameOver } = D.kit;
+  const { R, SAVE, TAU, clamp, lerp, rand, pick, addBread, stat, say, learned, vibrate, gameOver, tier } = D.kit;
 
   // ---------------------------------------------------------------- numbers
   const FLOOR = -560, DEEP = FLOOR + 58, TOP = 14;          // the pool's floor, the lowest and the resting height of the duck
   const PULL = 2200, DRAG = 3.2, GRAV = 1500;               // water pulls him down (held) or up, the air only down
   const CRATE = 130, START = 170;                           // how far apart stacked crates float; where he starts
-  // n: things passed so far
-  const pace = (n) => 320 + Math.min(n, 40) * 6;            // speed
-  const beat = (n) => lerp(1.9, 1.3, Math.min(1, n / 40));  // seconds from one thing to the next
+  // n: things passed so far. From EXPERT on (FAST) it goes quicker still, past where a run stops speeding up (n 40)
+  const FAST = [1, 1, 1.05, 1.075, 1.1];
+  const pace = (n) => (320 + Math.min(n, 40) * 6) * FAST[tier()];            // speed
+  const beat = (n) => lerp(1.9, 1.3, Math.min(1, n / 40)) / FAST[tier()];  // seconds from one thing to the next
+  // a harder tier is the same pool further in: its numbers are those of n + HEAD things passed (its stretches come as ever)
+  const HEAD = [0, 6, 14, 22, 30];
+  const climb = (n) => n + HEAD[tier()];
   // the stretches of the pool: from the 5th thing on, 8 things each, in a new order every run, then all of it mixed.
   // Never on race day
   const ZONE0 = 5, ZLEN = 8, KINDS = ['fish', 'jelly', 'anchor', 'vent'];
@@ -39,13 +43,13 @@
     { name: 'anchor', y: ring - 100, hw: 50, hh: 50, r: 12, drop: drop }];
   const FISH = [-46, FLOOR + 50], JELLY = [-90, FLOOR + 92];   // the highest and lowest each keeps to, under the surface
   function spawn() {
-    const n = R.made++, v = pace(n), len = Math.max(480, v * beat(n)), t = (len - 260) / v / 2, reach = 0.7 * PULL * t * t;
+    const n = R.made++, m = climb(n), v = pace(m), len = Math.max(480, v * beat(m)), t = (len - 260) / v / 2, reach = 0.7 * PULL * t * t;
     const lo = Math.max(DEEP + 20, R.lane - reach), hi = Math.min(-30, R.lane + reach);
-    const hard = clamp((n - 10) / 30, 0, 1), thing = { x: R.nextX, parts: [], ph: rand(0, TAU), near: 999, passed: false };
+    const hard = clamp((m - 10) / 30, 0, 1), thing = { x: R.nextX, parts: [], ph: rand(0, TAU), near: 999, passed: false };
     const z = stretch(n), kind = z === 'mix' ? pick(KINDS) : z;
     if (z && (n - ZONE0) % ZLEN === 0 && (z !== 'mix' || n === ZONE0 + ZLEN * KINDS.length)) thing.banner = z;
-    let open = kind && kind !== 'vent' && Math.random() < 0.6 ? creature(kind, thing.parts, n, lo, hi, hard) : null;
-    if (open === null) open = junk(thing.parts, n, lo, hi, hard);
+    let open = kind && kind !== 'vent' && Math.random() < 0.6 ? creature(kind, thing.parts, m, lo, hi, hard) : null;
+    if (open === null) open = junk(thing.parts, m, lo, hi, hard);
     R.open = open;
     thing.lane = R.lane;
     thing.bread = Math.random() < 0.7;
@@ -135,18 +139,21 @@
     if (p.drop) { const d = away(o), k = clamp(d > 0 ? d / 650 : -d / 900, 0, 1); y += p.drop * k * k * (3 - 2 * k); }
     return y;
   }
-  // the gap between the duck (a circle for his body, one for his head) and a thing; below 0 they touch
-  function gapTo(o) {
+  // the gap between the duck (a circle for his body, one for his head) and a thing; below 0 they touch. nearest: its part
+  // that comes closest
+  function gaps(o) {
     const c = Math.cos(duck.rot), s = Math.sin(duck.rot), k = 1 - D.perks.get('slim');   // a swim cap makes him slimmer
-    let g = 999;
+    let g = 999, near = null;
     for (const p of o.parts) {
       const px = partX(o, p), py = partY(o, p);
       for (const [x, y, r] of [[duck.x, duck.y, 32 * k], [duck.x + 44 * c + 26 * s, duck.y + 26 * c - 44 * s, 24 * k]]) {
-        g = Math.min(g, Math.hypot(Math.max(0, Math.abs(x - px) - p.hw), Math.max(0, Math.abs(y - py) - p.hh)) - p.r - r);
+        const d = Math.hypot(Math.max(0, Math.abs(x - px) - p.hw), Math.max(0, Math.abs(y - py) - p.hh)) - p.r - r;
+        if (d < g) { g = d; near = p; }
       }
     }
-    return g;
+    return { g: g, near: near };
   }
+  const gapTo = (o) => gaps(o).g;
 
   // ---------------------------------------------------------------- the swim
   const duck = { x: 0, y: 0, vx: 0, vy: 0, rot: 0, pose: 'swim1' };
@@ -190,7 +197,7 @@
     }
   }
   function swim(h) {
-    duck.vx += (pace(R.passed) - duck.vx) * Math.min(1, 4 * h);
+    duck.vx += (pace(climb(R.passed)) - duck.vx) * Math.min(1, 4 * h);
     move(h);
     R.far = duck.x;
     for (const o of R.junk) {
@@ -210,7 +217,7 @@
       if (o.passed) continue;
       if (Math.abs(o.x - duck.x) < 200) o.near = Math.min(o.near, gapTo(o));
       if (o.near <= 0) {
-        if (!D.perks.save('snorkel', duck.x, duck.y)) return bonk();
+        if (!D.perks.save('snorkel', duck.x, duck.y)) { const p = gaps(o).near; R.end = p ? (p.name === 'chain' ? 'anchor' : p.name) : 'junk'; return bonk(); }
         o.passed = true; R.passed++;                       // the snorkel took that one: no points for it
         continue;
       }
@@ -275,7 +282,7 @@
       if (duck.y < -40 && Math.random() < dt * 9) W.part({ name: 'bubble', x: duck.x - 50, y: duck.y + rand(0, 30), vy: 70, g: -120, life: 0.8, sc: rand(0.4, 0.8) });
     } else if (R.phase === 'bonk') {
       drift(dt);
-      R.far += pace(R.passed) * dt;                         // the fish swim on
+      R.far += pace(climb(R.passed)) * dt;                  // the fish swim on
       if (R.pt > 0.5 && !R.failPlayed) { R.failPlayed = true; AU.play('fail'); }
       if (R.pt > 1.9) gameOver();
     }

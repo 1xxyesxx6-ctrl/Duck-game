@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   const D = window.DDD, W = D.world, AU = D.audio, ctx = D.ctx, M = D.A.meta.bike;
-  const { R, SAVE, TAU, clamp, lerp, rand, pick, addBread, stat, say, learned, vibrate, gameOver } = D.kit;
+  const { R, SAVE, TAU, clamp, lerp, rand, pick, addBread, stat, say, learned, vibrate, gameOver, tier } = D.kit;
 
   // ---------------------------------------------------------------- numbers
   const GRAV = 950, PUSH = 230, ROLL = 200, SLOW = 220;     // falling; speed won by pedalling, lost by rolling, and never lost below SLOW
@@ -16,6 +16,9 @@
   // n: roofs cleared so far
   const pace = (n) => 560 + Math.min(n, 40) * 5;            // top speed
   const ease = (n) => lerp(1.6, 0.9, Math.min(1, n / 40));  // how fast he comes level when he lets go
+  // a harder tier is the same town further on: its numbers are those of roof n + HEAD (the first roofs stay as they are)
+  const HEAD = [0, 6, 12, 20, 30];
+  const climb = (n) => n + HEAD[tier()];
 
   // ---------------------------------------------------------------- the rooftops
   // a roof is { i, x0, x1, y, line, edges ... }. The line is the way over it: flat, perhaps over a hump, and up a ramp at its end
@@ -30,18 +33,18 @@
     return v * Math.cos(lean(k)) * (vy + Math.sqrt(vy * vy + 2 * GRAV * (M.ramps[k][1] - rise))) / GRAV;
   }
   function spawn() {
-    const last = R.roofs[R.roofs.length - 1], n = last ? last.i + 1 : 0, hard = clamp((n - 3) / 45, 0, 1);
-    const more = !R.race && n > 3, flatIn = !!last && last.ramp < 0;   // more: the things in the way (not on race day)
+    const last = R.roofs[R.roofs.length - 1], n = last ? last.i + 1 : 0, m = climb(n), hard = clamp((m - 3) / 45, 0, 1);
+    const more = !R.race && n > 0 && m > 3, flatIn = !!last && last.ramp < 0;   // more: the things in the way (not on race day)
     // after a roof that just ends this one is no higher, and close: the gap it leaves takes about two thirds of the top
     // speed (a wheel more than LEDGE under its edge hits the wall)
     const y = !last ? W.DECK : flatIn ? clamp(last.y - rand(0, 120), -170, 70) : clamp(last.y + rand(-130, 80), -110, 70);
     // the speed this gap takes (in truth about a tenth less: the edge forgives). At the end who pedals again 0.1 s after landing
     // always makes it, 0.2 s is too late for some
-    const need = pace(n - 1) * lerp(0.68, 1.05, hard);
-    const x0 = !last ? -1100 : flatIn ? last.x1 + AXLE + pace(n - 1) * lerp(0.6, 0.78, hard) * Math.sqrt(2 * (LEDGE + last.y - y) / GRAV)
+    const need = pace(m - 1) * lerp(0.68, 1.05, hard);
+    const x0 = !last ? -1100 : flatIn ? last.x1 + AXLE + pace(m - 1) * lerp(0.6, 0.78, hard) * Math.sqrt(2 * (LEDGE + last.y - y) / GRAV)
       : last.x1 + reach(last.ramp, need, y - last.y) - 50;
-    const hump = n > 4 && !last.hump && Math.random() < 0.4;
-    const flat = more && n > 5 && !flatIn && Math.random() < lerp(0.18, 0.32, hard);
+    const hump = n > 0 && m > 4 && !last.hump && Math.random() < 0.4;
+    const flat = more && m > 5 && !flatIn && Math.random() < lerp(0.18, 0.32, hard);
     const boxed = more && !flatIn && Math.random() < lerp(0.3, 0.5, hard);
     const cols = !last ? 11 : hump ? 7 : pick(hard < 0.5 ? [4, 5] : [3, 4]) + (boxed ? 1 : 0), x1 = x0 + cols * M.col;
     const ramp = flat ? -1 : n < 2 ? 0 : n === 2 ? 1 : pick([0, 1, 1, 2, 2]), [len, high] = flat ? [0, 0] : M.ramps[ramp], [half, top] = M.hump, hx = x0 + 480;
@@ -63,9 +66,9 @@
       }
     }
     if (last && !flatIn && Math.random() < 0.7) {           // bread in the middle of the jump that leads here
-      const v = (need + pace(n - 1)) / 2, a = lean(last.ramp), t = reach(last.ramp, v, y - last.y) / (v * Math.cos(a)) / 2;
+      const v = (need + pace(m - 1)) / 2, a = lean(last.ramp), t = reach(last.ramp, v, y - last.y) / (v * Math.cos(a)) / 2;
       roof.bread = { x: last.x1 + v * Math.cos(a) * t, y: last.y + M.ramps[last.ramp][1] + 90 + v * Math.sin(a) * t - GRAV * t * t / 2 };
-      if (more && n > 6 && Math.random() < lerp(0.25, 0.45, hard)) {   // a pigeon flying to and fro across the gap, at about that height
+      if (more && m > 6 && Math.random() < lerp(0.25, 0.45, hard)) {   // a pigeon flying to and fro across the gap, at about that height
         roof.gull = { x: roof.bread.x, y: roof.bread.y + rand(-30, 50), x0: last.x1 + 40, x1: x0 - 20, dir: pick([-1, 1]), hit: false, vx: 0, vy: 0, rot: 0 };
         if (Math.random() < 0.5) roof.bread = null;
       }
@@ -103,7 +106,7 @@
   function ride(h) {
     const b = bike, s = seat(b.on, b.mid), keep = Math.max(0, 1 - 12 * h);
     if (b.on.ramp < 0 && b.mid > b.on.x1 - 700) tell('flat', 'NO RAMP THERE!|KEEP PEDALLING!');
-    b.v += clamp((held ? pace(R.at) : SLOW) - b.v, -ROLL * h, PUSH * (1 + D.perks.get('push')) * h);   // a rocket pushes harder
+    b.v += clamp((held ? pace(climb(R.at)) : SLOW) - b.v, -ROLL * h, PUSH * (1 + D.perks.get('push')) * h);   // a rocket pushes harder
     b.roll += b.v / WHEEL * h;
     b.tilt *= keep; b.lift *= keep;
     const x = b.mid + b.v * Math.cos(s.a) * h;
@@ -113,7 +116,7 @@
     if (b.vy > 100) AU.play('whoosh');
   }
   function fly(h) {
-    const b = bike, off = b.rot - TAU * Math.round(b.rot / TAU), want = held ? SPIN : clamp(-4 * off, -ease(R.at), ease(R.at));
+    const b = bike, off = b.rot - TAU * Math.round(b.rot / TAU), e = ease(climb(R.at)), want = held ? SPIN : clamp(-4 * off, -e, e);
     b.air += h;
     b.w += clamp(want - b.w, -STOP * h, TURN * h);
     b.rot += b.w * h;
@@ -142,6 +145,7 @@
       if (!D.perks.save('helmet', b.x, b.y)) return wipe(r);
       b.rot -= off; off = 0; turns = 0;                    // the helmet took the knock: he comes down level, and no flip counts
     }
+    R.knocked = false;
     const hit = b.vx * Math.sin(s.a) - b.vy * Math.cos(s.a);
     b.v = Math.max(SLOW, b.vx * Math.cos(s.a) + b.vy * Math.sin(s.a)) * (1 - 0.5 * clamp((Math.abs(off) - 0.35) / 0.6, 0, 1));
     Object.assign(b, { on: r, mid: mx, tilt: off, dip: clamp(hit / 60, 0, 10) });
@@ -175,6 +179,7 @@
       if (g && !g.hit && !b.on && Math.hypot(g.x - dx, g.y - dy) < 92) {    // a pigeon in the way: over backwards he goes
         Object.assign(g, { hit: true, vx: b.vx * 0.5 + 120, vy: 260, rot: 0 });
         b.w += KNOCK; b.vx *= 0.92;
+        R.knocked = true;
         stat('pigeons', 1);
         AU.play('bonk'); vibrate(40);
         W.feathers(g.x, g.y, 5);
@@ -220,12 +225,15 @@
   }
   function wipe(r) {                                        // not on his wheels: he and the bike part ways
     const b = bike;
+    R.end = R.knocked ? 'pigeon' : 'landing';
     R.duck = { x: b.x, y: b.y + 60, vx: b.vx * 0.45, vy: 330, rot: b.rot % TAU, vr: 7, low: 66, rest: 0 };
     R.wreck = { x: b.x, y: b.y, vx: b.vx, vy: 230, rot: b.rot % TAU, vr: -8, low: 34, rest: Math.PI };
     W.sparkles(b.x, b.y, 8); W.feathers(b.x, b.y + 60, 4);
     crash(r.i, 'OUCH!', ['WHEELS DOWN, KID!', 'THAT WAS YOUR HEAD.', 'AGAIN. AND AGAIN.']);
   }
   function fall(wall) {                                     // between two houses, perhaps off the wall of the next one
+    const from = R.roofs.find((o) => o.i === R.at);
+    R.end = R.knocked ? 'pigeon' : !from ? 'gap' : from.ramp < 0 ? 'noramp' : from.boxes.some((o) => o.hit) ? 'box' : 'gap';
     if (wall) { bike.vx = -110; bike.vy = Math.min(bike.vy, 0); W.sparkles(bike.x + 60, bike.y, 8); }
     crash(R.at + 1, wall ? 'BONK!' : 'TOO SLOW!', ['MORE SPEED, KID!', 'MIND THE GAP, KID.', 'PEDAL! PEDAL!']);
   }
@@ -255,9 +263,9 @@
   function revive() {                                       // back on a roof, at full speed: a short one leaves no room to gain any
     const r = R.roofs.find((o) => o.i === R.back);
     R.at = R.back;
-    R.duck = R.wreck = null; R.down = false;
+    R.duck = R.wreck = null; R.down = false; R.knocked = false;
     mount(r, r.x0 + 130);
-    bike.v = pace(R.at);
+    bike.v = pace(climb(R.at));
     W.poof(bike.x, bike.y, 8);
     R.phase = 'ready'; R.pt = 0; held = false;
   }

@@ -18,8 +18,9 @@
 // one thing at a time on the screen: the coach's first word, then 3 2 1 (INTRO, until the first finish); at the end the
 // dive's own PERFECT! first, the result's banner SHOW s after the dunk, the panel at END
 const INTRO = 1.8, SHOW = 0.9, END = 2.6;
-  // Robo-Duck's time for each leg (s), a little slower than a clean run. Each win makes him faster, down to SHARP of it
-  const ROBO = [21, 17, 6], SHARP = 0.82;
+  // Robo-Duck's time for each leg (s), a little slower than a clean run. Each win makes him faster, down to SHARP of it, and
+  // each harder tier (picked in TRAINING) faster again
+  const ROBO = [21, 17, 6], SHARP = 0.82, TIER = [1, 0.96, 0.92, 0.88, 0.84];
   const BONUS = 0.25;                       // s off a leg for every level the duck has in it above 1: training pays
   const AXLE = 55, HUB = 41, WHEEL = 34;    // the bike's measures, as in bike.js
 
@@ -32,7 +33,7 @@ const S = { leg: 0, phase: 'count', t: 0, clock: 0, legT: 0, robo: ROBO, cur: nu
   const fmt = (t) => (Math.floor(t * 10) / 10).toFixed(1);
 
   function start() {
-    const k = lerp(1, SHARP, clamp(num('race_wins') / 4, 0, 1));
+    const k = lerp(1, SHARP, clamp(num('race_wins') / 4, 0, 1)) * TIER[R.diff || 0];
     R.race = true;                          // the lessons' games leave out what they have further on (boxes, gulls, fish ...)
     Object.assign(S, { phase: 'count', t: 0, clock: 0, legT: 0, robo: ROBO.map((t) => t * k * (1 + D.perks.get('robo'))), won: false, margin: 0, splash: false, ended: false,
       intro: SAVE.told.race ? 0 : INTRO, note: '', ahead: false });
@@ -101,6 +102,7 @@ const S = { leg: 0, phase: 'count', t: 0, clock: 0, legT: 0, robo: ROBO, cur: nu
   function finish() {
     const robo = roboAt(2);
     Object.assign(S, { phase: 'done', t: 0, won: S.clock < robo, margin: robo - S.clock });
+    R.end = S.won ? 'won' : 'lost';
     if (S.won) {
       stat('race_wins', 1);
       R.score += 10;

@@ -2,11 +2,12 @@
 /* Duck Dunk Diving - plays the game in a headless browser, in real time, with uneven frames (screens never draw evenly
    long frames, and a robot player at exactly 1/60 s once hid a bug that killed every bike run).
 
-   node tools/play_test.js [race|wrestle|bike|swim|dive|lessons|all] [--shots DIR] [--runs N] [--size WxH] [--quit N] [--secs S]
+   node tools/play_test.js [race|wrestle|bike|swim|dive|lessons|all] [--shots DIR] [--runs N] [--size WxH] [--quit N] [--secs S] [--tier T]
 
    --quit: the wrestling robot stands still after this many ring-outs (3), to be pushed out
    --react MIN,MAX: how soon the wrestling robot reacts, in s (0.12,0.28; a person: about 0.22,0.42)
    --secs: how long a lesson's robot may play (120), the CONTINUE included
+   --tier: the difficulty to play, 0 (NORMAL, the default) to 4 (LEGEND); the duck gets the level that opens it
 
    Runs take turns at 1280x720 and 390x844 (a phone), unless --size names one.
 
@@ -19,6 +20,7 @@ const ROOT = path.join(__dirname, '..');
 const args = process.argv.slice(2), what = args.find((a) => !a.startsWith('--')) || 'all';
 const opt = (k, d) => { const i = args.indexOf('--' + k); return i >= 0 ? args[i + 1] : d; };
 const SHOTS = opt('shots', null), RUNS = +opt('runs', 1), SIZE = opt('size', null), QUIT = +opt('quit', 3), REACT = opt('react', '0.12,0.28').split(',').map(Number);
+const TIER = +opt('tier', 0);
 const sizeOf = (n) => (SIZE ? SIZE.split('x').map(Number) : n % 2 ? [390, 844] : [1280, 720]);
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png' };
 
@@ -55,6 +57,15 @@ async function open(browser, w, h, uneven) {
     Object.assign(S, { intro: true, told: { dive: true, swim: true, bike: true } });
   });
   return { page, errors };
+}
+// --tier: the game learned, the level that opens the tier, and the tier picked (startRun then plays it)
+async function onTier(page, id) {
+  if (!TIER) return;
+  await page.evaluate(([g, t]) => {
+    const S = DDD.debug.SAVE, lv = DDD.TIERS[t].lv;
+    S.stats[g + '_pts'] = Math.max(S.stats[g + '_pts'] || 0, 5 * lv * (lv - 1));
+    S.told[g] = true; S.diff[g] = t;
+  }, [id, TIER]);
 }
 
 // the robot player for the race, run in the page on every frame
@@ -188,6 +199,7 @@ const MOMENTS = {
 
 async function lessonRun(browser, id, w, h, n, secs) {
   const { page, errors } = await open(browser, w, h, true);
+  await onTier(page, id);
   await page.evaluate((g) => { window.__n0 = Object.assign({}, DDD.debug.SAVE.stats); DDD.debug.startRun(g); }, id);
   await page.evaluate(LESSON_BOT, id);
   const t0 = Date.now(), overs = [], seen = {}, moments = MOMENTS[id] || {};
@@ -208,6 +220,7 @@ async function lessonRun(browser, id, w, h, n, secs) {
       await page.waitForTimeout(1000);
       await shot(page, `${id}${n}_${w}x${h}_over${overs.length}`);
       overs.push({ score: st.score, news: await page.evaluate(() => DDD.debug.R.news.slice()) });
+      overs[overs.length - 1].end = await page.evaluate(() => DDD.debug.R.end);
       if (overs.length > 1) break;
       await page.evaluate(() => DDD.debug.overlays.over.btns.find((b) => b.label === 'CONTINUE').on());
       await page.waitForTimeout(3600);
@@ -234,6 +247,7 @@ async function raceRun(browser, w, h, n) {
   const { page, errors } = await open(browser, w, h, true);
   await page.evaluate(() => DDD.debug.setMode('train'));
   await shot(page, `train_${w}x${h}`);
+  await onTier(page, 'race');
   await page.evaluate(() => DDD.debug.startRun('race'));
   await page.evaluate(RACE_BOT);
   const t0 = Date.now(), seen = {};
@@ -259,6 +273,7 @@ async function wrestleRun(browser, w, h, n) {
   await page.evaluate(() => DDD.debug.setMode('train'));
   await page.waitForTimeout(700);
   await shot(page, `wtrain_${w}x${h}`);
+  await onTier(page, 'wrestle');
   await page.evaluate((q) => { window.__botQuit = q; DDD.debug.startRun('wrestle'); }, QUIT);
   await page.evaluate(WRESTLE_BOT, [PHOTO, REACT[0], REACT[1]]);
   const t0 = Date.now(), overs = [];
@@ -272,7 +287,7 @@ async function wrestleRun(browser, w, h, n) {
     if (st.ov === 'over') {
       await page.waitForTimeout(1200);
       await shot(page, `wrestle${n}_${w}x${h}_over${overs.length}`);
-      overs.push({ beaten: st.beaten, score: st.score, news: await page.evaluate(() => DDD.debug.R.news.slice()) });
+      overs.push({ beaten: st.beaten, score: st.score, news: await page.evaluate(() => DDD.debug.R.news.slice()), end: await page.evaluate(() => DDD.debug.R.end + ' by ' + DDD.debug.R.foe) });
       if (overs.length > 1) break;
       // watch the ad for another go, then three more rivals
       await page.evaluate((q) => { window.__botQuit = DDD.debug.R.beaten + q; DDD.debug.overlays.over.btns.find((b) => b.label === 'CONTINUE').on(); }, QUIT);
@@ -301,7 +316,7 @@ let BASE;
       for (let n = 0; n < RUNS; n++) {
         const [w, h] = sizeOf(n);
         const { res, errors } = await raceRun(browser, w, h, n);
-        console.log(`race ${n + 1} at ${w}x${h}: ${res.won ? 'WON' : 'lost'} in ${res.clock}s (Robo ${res.robo.join(' + ')}), margin ${res.margin}, crashes ${res.crashes}, score ${res.score}, ending shown: ${res.told}`);
+        console.log(`race ${n + 1} at ${w}x${h}${TIER ? ' on ' + ['NORMAL', 'HARD', 'EXPERT', 'MASTER', 'LEGEND'][TIER] : ''}: ${res.won ? 'WON' : 'lost'} in ${res.clock}s (Robo ${res.robo.join(' + ')}), margin ${res.margin}, crashes ${res.crashes}, score ${res.score}, ending shown: ${res.told}`);
         console.log('  legs: ' + res.log.map((e) => `${e.leg}:${e.phase}@${e.clock}`).join('  ') + '  news: ' + res.news.join(' | '));
         if (errors.length) { bad++; console.log('  ERRORS:\n  ' + errors.join('\n  ')); }
       }
@@ -311,7 +326,8 @@ let BASE;
       for (let n = 0; n < RUNS; n++) {
         const [w, h] = sizeOf(n);
         const { res, overs, seen, errors } = await lessonRun(browser, id, w, h, n, +opt('secs', 120));
-        console.log(`${id} ${n + 1} at ${w}x${h}: ` + overs.map((o) => `score ${o.score} (${o.news.join(' | ') || 'no news'})`).join('; then ') +
+        console.log(`${id} ${n + 1} at ${w}x${h}${TIER ? ' on ' + ['NORMAL', 'HARD', 'EXPERT', 'MASTER', 'LEGEND'][TIER] : ''}: ` +
+          overs.map((o) => `score ${o.score}${o.end ? ', ended by ' + o.end : ''} (${o.news.join(' | ') || 'no news'})`).join('; then ') +
           `; stats ${JSON.stringify(res)}; moments seen: ${seen.join(', ') || '-'}`);
         if (errors.length) { bad++; console.log('  ERRORS:\n  ' + errors.join('\n  ')); }
       }
@@ -320,7 +336,8 @@ let BASE;
       for (let n = 0; n < RUNS; n++) {
         const [w, h] = sizeOf(n);
         const { res, overs, errors } = await wrestleRun(browser, w, h, n);
-        console.log(`wrestle ${n + 1} at ${w}x${h}: ` + overs.map((o) => `out after ${o.beaten} rivals, score ${o.score} (${o.news.join(' | ') || 'no news'})`).join('; then ') +
+        console.log(`wrestle ${n + 1} at ${w}x${h}${TIER ? ' on ' + ['NORMAL', 'HARD', 'EXPERT', 'MASTER', 'LEGEND'][TIER] : ''}: ` +
+          overs.map((o) => `out after ${o.beaten} rivals (${o.end}), score ${o.score} (${o.news.join(' | ') || 'no news'})`).join('; then ') +
           `; stats ${JSON.stringify(res.stats)}, learned: ${res.told}`);
         const counts = {};
         res.log.forEach((k) => { counts[k] = (counts[k] || 0) + 1; });

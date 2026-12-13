@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   const D = window.DDD, ctx = D.ctx, W = D.world, AU = D.audio;
-  const { R, SAVE, TAU, clamp, lerp, rand, pick, addBread, stat, record, say, learned, hint, vibrate, gameOver } = D.kit;
+  const { R, SAVE, TAU, clamp, lerp, rand, pick, addBread, stat, record, say, learned, hint, vibrate, gameOver, tier } = D.kit;
   const lerpA = (a, b, t) => { let d = b - a; while (d > Math.PI) d -= TAU; while (d < -Math.PI) d += TAU; return a + d * t; };
 
   // ---------------------------------------------------------------- physics
@@ -20,9 +20,14 @@
   }
   const VMIN = solveV(150, 0), VMAX = solveV(1070, 0);
   console.assert(Math.abs(landX(solveV(600, 120), 120) - 600) < 1, 'aim solver drifted'); // self-check: aim math round-trips
+  // how far along a run is: its score, and on a harder tier a head start (HARD starts where a NORMAL run is at 5 ...). The
+  // top two tiers shrink the ring a little more
+  const HEAD = [0, 5, 10, 16, 24], SMALL = [1, 1, 1, 0.94, 0.88];
+  const lvl = () => R.score + HEAD[tier()];
   // early dives get a wider (invisible) dunk zone so new players land a few
-  const assist = () => clamp(1 - R.score / 14, 0, 1);
+  const assist = () => clamp(1 - lvl() / 14, 0, 1);
   const PSPEED0 = 0.7;
+  const pspeed = () => PSPEED0 + Math.min(lvl(), 40) * 0.018;   // how fast the power bar runs
   const FLAPS = () => 2 + D.perks.get('flaps');          // a propeller hat gives one more
   // the extras a dive can bring, from these scores on; their tips, the first time in a run
   const FROM = { hoop: 2, ball: 4, gull: 5, gold: 8 };
@@ -34,7 +39,7 @@
   const ring = { base: 620, amp: 0, spd: 1, ph: 0, sc: 1, x: 620, pop: 1, bounce: 0 };
   const duck = { x: L0.x, y: L0.y, vx: 0, vy: 0, rot: 0, pose: 'stand', vis: true, flapT: 0, flaps: 2, rim: false };
   function start() {
-    Object.assign(R, { phase: 'respawn', pt: 0.2, power: 0, pdir: 1, pspeed: PSPEED0, wind: 0, streak: 0, picks: [], missX: 0,
+    Object.assign(R, { phase: 'respawn', pt: 0.2, power: 0, pdir: 1, pspeed: PSPEED0 + HEAD[tier()] * 0.018, wind: 0, streak: 0, picks: [], missX: 0,
       failPlayed: false, toldMove: false, toldWind: false, ring: ring, duck: duck, told: {}, hoop: null, gulls: [], ball: null, gold: null, bounced: false });
     ring.base = 620;
     newRing(true);
@@ -49,8 +54,8 @@
     Object.assign(duck, { x: W.DUCKX, y: L0.y, vx: 0, vy: 0, rot: 0, vis: true, flaps: FLAPS(), rim: false, wall: false, flapT: 0, pose: 'happy' });
   }
   function newRing(first) {
-    const s = R.score;
-    ring.sc = lerp(1.0, 0.62, clamp(s / 28, 0, 1)) * (1 + D.perks.get('zone'));       // a cape makes it bigger
+    const s = lvl();
+    ring.sc = lerp(1.0, 0.62, clamp(s / 28, 0, 1)) * SMALL[tier()] * (1 + D.perks.get('zone'));       // a cape makes it bigger
     ring.amp = s < 4 ? 0 : Math.min(160, 30 + (s - 4) * 11);
     ring.spd = 0.9 + Math.min(s, 30) * 0.035;
     const lo = 300 + ring.amp, hi = 960 - ring.amp;
@@ -72,7 +77,7 @@
   // what else this dive brings: none at first, then one, later sometimes two (never on race day)
   function extras(first, told) {
     Object.assign(R, { hoop: null, gulls: [], ball: null, gold: null, bounced: false });
-    const s = R.score, can = Object.keys(FROM).filter((k) => s >= FROM[k]);
+    const s = lvl(), can = Object.keys(FROM).filter((k) => s >= FROM[k]);
     if (first || R.race || !can.length || Math.random() < 0.4) return;
     const n = s >= 10 && can.length > 1 && Math.random() < 0.4 ? 2 : 1;
     for (let i = 0; i < n; i++) {
@@ -175,9 +180,10 @@
       W.pop('SQUAWK!', g.x, g.y + 120, 60, '#ffffff', 0.8);
     }
     const b = R.ball;
-    if (b && duck.vy < 0 && Math.abs(duck.x - b.x) < BALL + 28 && duck.y < WATER + 2 * BALL + 20 && duck.y > WATER + 20) {   // onto the ball: boing
-      duck.vy = Math.max(560, -duck.vy * 0.7); duck.vx *= 0.9; duck.y = WATER + 2 * BALL + 20;
-      b.sq = 1; R.bounced = true;
+    if (b && (b.n || 0) < 3 && duck.vy < 0 && Math.abs(duck.x - b.x) < BALL + 28 && duck.y < WATER + 2 * BALL + 20 && duck.y > WATER + 20) {   // onto the ball: boing
+      // on he goes, never straight up (he would bounce on it for ever), and three bounces at most
+      duck.vy = Math.max(560, -duck.vy * 0.7); duck.vx = (duck.vx < 0 ? -1 : 1) * Math.max(150, Math.abs(duck.vx) * 0.9); duck.y = WATER + 2 * BALL + 20;
+      b.sq = 1; b.n = (b.n || 0) + 1; R.bounced = true;
       AU.play('flap'); AU.play('bonk'); vibrate(20);
       W.pop('BOING!', b.x, 260, 60, '#ffffff', 0.8);
     }
@@ -242,7 +248,7 @@
     else say(lucky ? 'LUCKY... I\'LL TAKE IT.' : pick(['GOOD!', 'NICE DUNK!', 'NOT BAD, KID!']), 'old_talk', 1.4, 1);
   }
   function nextDive() {
-    R.pspeed = PSPEED0 + Math.min(R.score, 40) * 0.018;
+    R.pspeed = pspeed();
     newRing(false);
     placeDuck();
     W.poof(duck.x, duck.y, 8);
@@ -251,6 +257,8 @@
   }
   function miss() {
     const x = clamp(duck.x, 150, W.vr - 90);    // keep the splash on screen even after a huge overshoot
+    const g = R.gold && Math.abs(duck.x - R.gold.x) < Math.abs(duck.x - ring.x) ? R.gold : ring;   // the ring he missed
+    R.end = R.gulls.some((o) => o.hit) ? 'gull' : R.bounced ? 'ball' : duck.rim ? 'rim' : duck.x < g.x ? 'short' : 'long';
     Object.assign(R, { phase: 'miss', pt: 0, missX: x, streak: 0, failPlayed: false });
     W.splash(x, 1.35);
     duck.vis = false;
@@ -311,7 +319,7 @@
   }
   function drawPreview() {
     const v = lerp(VMIN, VMAX, R.power), vx = v * Math.cos(ANG), vy = v * Math.sin(ANG);
-    const T = R.score >= 12 ? 0.28 : R.score >= 5 ? 0.38 : 0.5;
+    const s = lvl(), T = s >= 12 ? 0.28 : s >= 5 ? 0.38 : 0.5;
     const n = Math.round(T / 0.05);
     for (let i = 1; i <= n; i++) {
       const t = i * 0.05;
