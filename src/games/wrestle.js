@@ -350,7 +350,7 @@
   // earth under it with the old sewer pipe (the bottom of the pool drawing), the dojo and its tower
   function scene() {
     const s = W.cam.s, M = D.A.meta, cm = M.cliff, sea = M.sea, x = Math.round(W.X(12) * D.S) / D.S;   // on a whole pixel: no seam
-    W.tile('wall', M.wall.h * M.wall.scale, 0);
+    W.tile(W.key('wall'), M.wall.h * M.wall.scale, 0);       // the dojo's own wall and house (its paint)
     const top = 298, h = (sea.h - top) * sea.scale, ww = sea.w * sea.scale, y = W.Y(3);     // its rows under the pool's floor
     for (let wx = Math.floor(W.vl / ww) * ww; wx < W.vr; wx += ww) ctx.drawImage(D.IM.sea, 0, top, sea.w, sea.h - top, W.X(wx), y, ww * s + 1, h * s);
     ctx.fillStyle = 'rgb(' + sea.bottom + ')'; ctx.fillRect(0, y + h * s - 1, D.W, D.H);
@@ -358,7 +358,7 @@
     ctx.fillStyle = 'rgb(196,188,198)'; ctx.fillRect(x, W.Y(36.5), D.W - x, 26 * s);
     ctx.save();
     ctx.beginPath(); ctx.rect(0, 0, x, D.H); ctx.clip();                                   // not the pool's ladder
-    ctx.drawImage(D.IM.cliff, W.X(cm.x0), W.Y(cm.y0), cm.w * s, cm.h * s);
+    ctx.drawImage(D.IM[W.key('cliff')], W.X(cm.x0), W.Y(cm.y0), cm.w * s, cm.h * s);
     ctx.restore();
     if (D.tall) W.spr('sign', -150, W.GROUND - 2, 0.72); else W.spr('sign', -229, W.GROUND - 2, 1);
     W.spr('wr_back', X0, W.DECK);

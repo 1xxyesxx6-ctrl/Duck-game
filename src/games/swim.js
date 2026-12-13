@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   const D = window.DDD, W = D.world, AU = D.audio;
-  const { R, SAVE, TAU, clamp, lerp, rand, pick, addBread, stat, say, learned, vibrate, gameOver, tier } = D.kit;
+  const { R, SAVE, TAU, clamp, lerp, rand, pick, addBread, stat, say, learned, vibrate, gameOver, tier, extras } = D.kit;
 
   // ---------------------------------------------------------------- numbers
   const FLOOR = -560, DEEP = FLOOR + 58, TOP = 14;          // the pool's floor, the lowest and the resting height of the duck
@@ -61,7 +61,7 @@
     R.nextX += len;
   }
   function stretch(n) {                                     // what this part of the pool brings, if anything new
-    if (R.race || n < ZONE0) return null;
+    if (!extras() || n < ZONE0) return null;              // race day: in the later dojos
     const i = Math.floor((n - ZONE0) / ZLEN);
     return i < R.zones.length ? R.zones[i] : 'mix';
   }

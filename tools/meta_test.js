@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* Duck Dunk Diving - checks what brings players back, and the play stats, in a headless browser: the daily goals and
    DAILY BREAD (with the clock moved on a day, then days, at a time), the gear that helps in each game, the difficulty
-   picker and the skill it gives, and the events the game records.
+   picker and the skill it gives, the dojos a race win opens and their coaches, and the events the game records.
 
    node tools/meta_test.js [--sdk PATH]
 
@@ -71,6 +71,7 @@ async function open(browser, o) {
       'access-control-expose-headers': 'session_key', session_key: 'TEST-SESSION' }, body: '{}' });
   });
   if (o.keys) await page.addInitScript((k) => { window.DDD_STATS_KEYS = k; }, o.keys);
+  if (o.save) await page.addInitScript((sv) => { if (!sessionStorage.getItem('meta_test_saved')) { sessionStorage.setItem('meta_test_saved', 1); localStorage.setItem('ddd_save', JSON.stringify(sv)); } }, o.save);
   let base = 'http://127.0.0.1:' + PORT;
   if (o.host) {
     base = 'https://' + o.host;
@@ -476,7 +477,121 @@ async function tiers(browser) {
   return errors;
 }
 
-// ---------------------------------------------------------------- 6. ByteBrew: the real script, a stand-in for its server
+// ---------------------------------------------------------------- 6. dojos: a race win opens the next dojo and its coach
+async function dojos(browser) {
+  console.log('dojos');
+  // a save from before the dojos: two wins against Robo-Duck
+  const { page, errors } = await open(browser, { qs: '?stats=log', save: { v: 2, intro: true, bread: 0, stats: { race_wins: 2, runs: 5, bike_best: 6, race_best: 3 },
+    told: { dive: true, swim: true, bike: true, race: true, race_end: true }, own: [], wear: {}, diff: {} } });
+  const r = await page.evaluate(() => {
+    const D = DDD, S = D.debug.SAVE, DJ = D.dojos, G = D.debug.G, out = {}, race = D.games.find((g) => g.id === 'race');
+    const toast = () => D.game.toast && D.game.toast.text;
+    const by = (P, id) => { P.layout(); return P.btns.find((b) => b.item && b.item.id === id); };
+    const dojo = (id) => DJ.DOJOS.find((d) => d.id === id);
+    out.migrated = { old: S.stats.race_wins_old, dojo: S.dojo, coach: S.coach, harbor: DJ.isOpen(dojo('harbor')), news: [DJ.news('dojo'), DJ.news('coach')] };
+    S.stats.race_pts = 280;                                   // RACE LV 8: LEGEND open
+    // from the start: only the old dojo
+    S.stats.race_wins = S.stats.race_wins_old = 0;
+    S.told = { dive: true, swim: true, bike: true, race: true, race_end: true, dojo_old: true, coach_old: true };
+    D.debug.setMode('dojos'); by(D.debug.pages.dojos, 'harbor').on(); D.debug.step(0.1);
+    out.shutDojo = { mode: D.game.mode, dojo: S.dojo, toast: toast(), news: DJ.news('dojo') };
+    D.debug.setMode('coaches'); by(D.debug.pages.coaches, 'captain').on(); D.debug.step(0.1);
+    out.shutCoach = { coach: S.coach, toast: toast() };
+    // a race won at the old dojo opens the harbor and its coach
+    const win = (tier) => {
+      G.overlay = null; D.debug.startRun('race', tier || 0);
+      const RS = race.test.S, start = { rival: RS.rival.name, extras: D.debug.R.extras, robo: RS.robo.slice(), legTier: D.debug.R.legTier,
+        how: race.how[0][1], over: race.over };
+      RS.clock = 1; race.test.finish(); D.debug.step(3);
+      const R = D.debug.R;
+      return Object.assign(start, { ov: G.overlay, won: RS.won, opened: R.opened ? R.opened.id : null, news: R.news.slice(), bread: R.bread,
+        btn: G.overlay === 'over' ? D.debug.overlays.over.btns.map((b) => b.label).filter((l) => /^TO /.test(l)) : null });
+    };
+    out.first = win();
+    out.firstStats = { old: S.stats.race_wins_old, all: S.stats.race_wins, newsDojo: DJ.news('dojo'), newsCoach: DJ.news('coach') };
+    G.sessionRuns = 0;                                        // no break ad in the way
+    D.debug.overlays.over.btns.find((b) => b.label === 'TO HARBOR DOJO').on(); D.debug.step(0.5);
+    out.went = { mode: D.game.mode, ov: G.overlay, dojo: S.dojo, coach: S.coach, look: D.world.look.id, sun: D.world.look.sun, toast: toast(),
+      newsDojo: DJ.news('dojo'), sprite: DJ.sprite('old_sit'), frame: !!D.A.frames[DJ.sprite('old_sit')], line: DJ.line() };
+    D.debug.setMode('coaches');
+    out.seen = DJ.news('coach');
+    // the captain says who he is once, and trains SWIM 50% faster (not DIVE)
+    const run = (id, score) => {
+      G.overlay = null; D.debug.startRun(id, 0);
+      const say = D.debug.coach.say, p0 = S.stats[id + '_pts'] || 0;
+      D.debug.R.score = score; D.debug.gameOver(); D.debug.step(2.5);
+      return { say: say, pts: (S.stats[id + '_pts'] || 0) - p0, k: D.debug.R.coachK };
+    };
+    out.swim1 = run('swim', 4);
+    out.swim2 = run('swim', 4);
+    out.dive = run('dive', 4);
+    // the coaches page: the old duck again, El Grande not yet
+    G.overlay = null;
+    D.debug.setMode('coaches'); by(D.debug.pages.coaches, 'old').on(); D.debug.step(0.1);
+    out.pickOld = { coach: S.coach, toast: toast(), line: DJ.line() };
+    by(D.debug.pages.coaches, 'grande').on(); D.debug.step(0.1);
+    out.pickGrande = { coach: S.coach, toast: toast() };
+    out.swimOld = run('swim', 4);
+    // the harbor's race: Pink Panic, 4% faster than Robo-Duck, with the lessons' traps, the swim and the bike on HARD
+    out.harbor = win();
+    out.harborStats = { harbor: S.stats.race_wins_harbor, all: S.stats.race_wins };
+    // back to the old dojo: its race again, a second win there opens nothing new
+    G.overlay = null;
+    D.debug.setMode('dojos'); by(D.debug.pages.dojos, 'old').on(); D.debug.step(0.1);
+    out.back = { mode: D.game.mode, dojo: S.dojo, coach: S.coach, look: D.world.look.id, toast: toast() };
+    out.again = win(4);
+    // the neon and the golden dojo: the last opens nothing
+    S.stats.race_wins_neon = 1;
+    G.overlay = null; DJ.travel(dojo('gold'));
+    out.gold = { dojo: S.dojo, coach: S.coach, look: D.world.look.id, sprite: DJ.sprite('old_cheer'), frame: !!D.A.frames[DJ.sprite('old_cheer')] };
+    out.goldRace = win();
+    out.ev = { dojo: __ev('dojo'), coach: __ev('coach'), win: __ev('race_win'), start: __ev('run_start').slice(-1)[0] };
+    return out;
+  });
+  check('an old save: its race wins were won at the old dojo, so the harbor is open, and new', r.migrated.old === 2 && r.migrated.dojo === 'old' &&
+    r.migrated.coach === 'old' && r.migrated.harbor && r.migrated.news[0] && r.migrated.news[1], r.migrated);
+  check('a shut dojo says which race opens it, and goes nowhere', r.shutDojo.mode === 'dojos' && r.shutDojo.dojo === 'old' &&
+    r.shutDojo.toast === 'WIN THE OLD DOJO\'S RACE' && !r.shutDojo.news, r.shutDojo);
+  check('a coach not met yet says where to meet him', r.shutCoach.coach === 'old' && r.shutCoach.toast === 'WIN THE OLD DOJO\'S RACE', r.shutCoach);
+  const R0 = r.first.robo;
+  check('the old dojo races Robo-Duck as before: his times, no traps', r.first.rival === 'ROBO-DUCK' && !r.first.extras && R0[0] === 21 && R0[1] === 17 && R0[2] === 6 &&
+    r.first.how === 'BEAT ROBO-DUCK\'S TIME', r.first);
+  check('the first win there opens the harbor: news, a button to go, 25 bread', r.first.won && r.first.ov === 'over' && r.first.opened === 'harbor' &&
+    r.first.news.indexOf('NEW DOJO: HARBOR DOJO!') >= 0 && r.first.news.indexOf('NEW COACH: CAPTAIN!') >= 0 && r.first.btn[0] === 'TO HARBOR DOJO' && r.first.bread >= 25, r.first);
+  check('the win counts at the old dojo and in all', r.firstStats.old === 1 && r.firstStats.all === 1 && r.firstStats.newsDojo && r.firstStats.newsCoach, r.firstStats);
+  check('TO HARBOR DOJO: the harbor in its colours, and its captain trains him', r.went.mode === 'train' && !r.went.ov && r.went.dojo === 'harbor' &&
+    r.went.coach === 'captain' && r.went.look === 'harbor' && r.went.sun === 'high' && r.went.toast === 'NEW COACH: CAPTAIN!' && !r.went.newsDojo &&
+    r.went.frame && r.went.line === 'COACH CAPTAIN: +50% SWIM SKILL', r.went);
+  check('the coaches page shows the new coach: no more news', r.seen === false, r.seen);
+  check('a new coach says who he is the first time', /^AHOY, KID!/.test(r.swim1.say) && !/AHOY/.test(r.swim2.say), [r.swim1.say, r.swim2.say]);
+  check('the captain: 4 points of SWIM train 6, 4 of DIVE train 4', r.swim1.pts === 6 && r.swim1.k === 0.5 && r.swim2.pts === 6 && r.dive.pts === 4 && r.dive.k === 0, [r.swim1, r.dive]);
+  check('the old duck picked again: no bonus, and the line says so', r.pickOld.coach === 'old' && r.pickOld.toast === 'OLD DUCK: NO SKILL BONUS' &&
+    r.pickOld.line === 'WIN THE RACE HERE TO OPEN THE NEON DOJO' && r.swimOld.pts === 4, [r.pickOld, r.swimOld.pts]);
+  check('El Grande is not met yet: not picked', r.pickGrande.coach === 'old' && r.pickGrande.toast === 'WIN THE HARBOR DOJO\'S RACE', r.pickGrande);
+  check('the harbor races Pink Panic, 4% faster, with the traps, the swim and bike on HARD', r.harbor.rival === 'PINK PANIC' && r.harbor.extras &&
+    r.harbor.legTier === 1 && r.harbor.robo.every((t, i) => Math.abs(t - [21, 17, 6][i] * 0.96) < 1e-9) && r.harbor.how === 'BEAT PINK PANIC\'S TIME', r.harbor);
+  check('a win at the harbor opens the neon dojo and El Grande', r.harbor.opened === 'neon' && r.harbor.news.indexOf('NEW DOJO: NEON DOJO!') >= 0 &&
+    r.harbor.news.indexOf('NEW COACH: EL GRANDE!') >= 0 && r.harborStats.harbor === 1 && r.harborStats.all === 2, [r.harbor.news, r.harborStats]);
+  check('back to the old dojo: its look again, the coach kept', r.back.mode === 'train' && r.back.dojo === 'old' && r.back.coach === 'old' && r.back.look === '' &&
+    r.back.toast === 'WELCOME TO THE OLD DOJO!', r.back);
+  check('a second win at the old dojo opens nothing new; Robo-Duck faster for it, and on LEGEND', r.again.won && r.again.opened === null && !r.again.btn.length &&
+    r.again.robo.every((t, i) => Math.abs(t - [21, 17, 6][i] * (1 - 0.18 / 4) * 0.84) < 1e-9) && r.again.rival === 'ROBO-DUCK', r.again);
+  check('the golden dojo: Ace trains him, Golden Beak races him, and his race opens nothing', r.gold.dojo === 'gold' && r.gold.coach === 'ace' && r.gold.look === 'gold' &&
+    r.gold.frame && r.goldRace.rival === 'GOLDEN BEAK' && r.goldRace.won && r.goldRace.opened === null && r.goldRace.legTier === 3 &&
+    r.goldRace.robo.every((t, i) => Math.abs(t - [21, 17, 6][i] * 0.88) < 1e-9), [r.gold, r.goldRace.robo, r.goldRace.over]);
+  check('play stats: where he went, the coach he picked, the race won and what it opened', r.ev.dojo.map((e) => e.dojo + (e.first ? '*' : '')).join() === 'harbor*,old,gold*' &&
+    r.ev.coach.map((e) => e.coach).join() === 'old' && r.ev.win.filter((e) => e.opened).map((e) => e.dojo + '>' + e.opened).join() === 'old>harbor,harbor>neon' &&
+    r.ev.start.dojo === 'gold' && r.ev.start.coach === 'ace', r.ev);
+  // kept: after a reload he is still at the golden dojo, in its colours
+  await page.reload();
+  await page.waitForFunction(() => window.DDD && DDD.game && DDD.game.started, null, { timeout: 20000 });
+  const kept = await page.evaluate(() => ({ dojo: DDD.debug.SAVE.dojo, coach: DDD.debug.SAVE.coach, look: DDD.world.look.id }));
+  check('kept in the save: the dojo, the coach, the look', kept.dojo === 'gold' && kept.coach === 'ace' && kept.look === 'gold', kept);
+  await page.close();
+  return errors;
+}
+
+// ---------------------------------------------------------------- 7. ByteBrew: the real script, a stand-in for its server
 async function bytebrew(browser) {
   console.log('ByteBrew');
   const errors = [];
@@ -547,7 +662,7 @@ let PORT;
   const browser = await chromium.launch();
   const errors = [];
   try {
-    for (const part of [goals, bread, gear, stats, tiers, bytebrew]) {
+    for (const part of (process.env.ONLY ? process.env.ONLY.split(",").map((n) => ({ goals, bread, gear, stats, tiers, dojos, bytebrew })[n]) : [goals, bread, gear, stats, tiers, dojos, bytebrew])) {
       const e = await part(browser);
       if (e.length) { fails++; console.log('  ERRORS IN THE PAGE:\n    ' + e.join('\n    ')); }
       errors.push(...e);

@@ -1,6 +1,7 @@
 /* Duck Dunk Diving - the shell around the mini games: save data, levels, the old coach, buttons, menus, shop, ads.
    A mini game is one file in src/games/ that joins with D.addGame({...}); the README lists what it has to bring.
-   The intro comic before the first run lives in story.js, the things to wear in items.js. */
+   The intro comic before the first run lives in story.js, the things to wear in items.js, the dojos and their coaches in
+   dojos.js. */
 (function () {
   'use strict';
   const D = window.DDD, ctx = D.ctx, W = D.world, AU = D.audio, AD = D.ads;
@@ -13,8 +14,9 @@
 
   // ---------------------------------------------------------------- save data
   // own: ids of bought or earned items, wear: the item per slot, stats: counters, told: games whose first lesson is done,
-  // diff: the tier last picked in each game
-  const SAVE = { v: 2, bread: 0, own: [], wear: {}, stats: {}, told: {}, diff: {}, intro: false, sfx: true, music: true, vib: true, share: true };
+  // diff: the tier last picked in each game. dojo: where he trains (and races), coach: who trains him (dojos.js)
+  const SAVE = { v: 2, bread: 0, own: [], wear: {}, stats: {}, told: {}, diff: {}, intro: false, sfx: true, music: true, vib: true, share: true,
+    dojo: 'old', coach: 'old' };
   const item = (id) => D.ITEMS.find((it) => it.id === id);
   const owned = (it) => (!it.price && !it.need) || SAVE.own.indexOf(it.id) >= 0;
   // saves from when diving was the only game: one best score, and the glasses were hats
@@ -90,7 +92,7 @@
     let pose = coach.say ? coach.pose : lesson() ? 'old_talk' : 'old_sit';
     if (G.mode !== 'play') { const c = D.t % 4.2; pose = c > 3.0 && c < 4.0 ? 'old_sigh' : 'old_sit'; }  // home: the duck's flying fails
     const hop = coach.say ? Math.max(0, 1 - (coach.dur - coach.sayT) / 0.25) * 14 : 0;
-    W.spr(pose, coach.x, coach.y + Math.sin(D.t * 1.7) * 2 + hop, 1);
+    W.spr(D.dojos ? D.dojos.sprite(pose) : pose, coach.x, coach.y + Math.sin(D.t * 1.7) * 2 + hop, 1);   // whoever trains him
   }
   function drawSay() {
     const text = coach.say || lesson(), t = coach.dur - coach.sayT - coach.wait;
@@ -288,22 +290,39 @@
   // ================================================================ TRAINING: pick a mini game
   const train = {
     layout() {
-      const P = page(train), list = lessons(), cols = D.tall ? 2 : Math.max(4, Math.ceil(list.length / 2)), bw = Math.min(440, train.pw / 2 - 60);
-      train.btns = grid(list, P.left + 50, P.right - 50, P.top + 232, P.bottom - 172, cols, Math.ceil(list.length / cols), 1.5, drawLesson, (g) => {
+      const P = page(train), list = lessons(), cols = D.tall ? 2 : Math.max(4, Math.ceil(list.length / 2));
+      train.btns = grid(list, P.left + 50, P.right - 50, P.top + 232, P.bottom - (D.tall ? 308 : 172), cols, Math.ceil(list.length / cols), 1.5, drawLesson, (g) => {
         if (isOpen(g)) return SAVE.told[g.id] ? openTiers(g) : startRun(g.id);
         refuse(train.btns.find((b) => b.item === g), g.soon ? 'COMING SOON!' : g.need.text.replace('|', ' ') + ' FIRST');
       });
-      train.btns.push(
-        Btn({ x: train.cx - bw / 2 - 14, y: P.bottom - 94, w: bw, h: 112, color: 'blue', icon: 'star', label: 'STATS', size: 40, on: () => setMode('stats') }),
-        Btn({ x: train.cx + bw / 2 + 14, y: P.bottom - 94, w: bw, h: 112, color: 'orange', icon: 'home', label: 'BACK', size: 40, on: () => setMode('home') }));
+      // DOJOS and COACH (dojos.js), STATS, BACK: in a row on a wide screen, two rows of two on a phone (the cards make room)
+      const row = [['DOJOS', 'dojo', 'green', 'dojos', 'dojo'], ['COACH', 'coach', 'green', 'coaches', 'coach'], ['STATS', 'star', 'blue', 'stats'],
+        ['BACK', 'home', 'orange', 'home']];
+      const two = D.tall, n = two ? 2 : 4, w = two ? Math.min(440, train.pw / 2 - 60) : Math.min(380, (train.pw - 100 - 3 * 24) / 4);
+      const size = Math.min(40, fit('DOJOS', 40, w - 120));
+      row.forEach((r, i) => {
+        const col = i % n, y = P.bottom - 94 - (two && i < 2 ? 136 : 0);
+        train.btns.push(Btn({ x: train.cx + (col - (n - 1) / 2) * (w + 24), y: y, w: w, h: 112, color: r[2], icon: r[1], label: r[0], size: size,
+          news: r[4], draw: drawNews, on: () => setMode(r[3]) }));
+      });
     },
     draw() {
-      drawPage(train, 'TRAINING', () => {
-        const s = 'ROBO-DUCK IS LEVEL ' + ROBO + ' AT EVERYTHING';
+      const D2 = D.dojos;
+      drawPage(train, D2 ? D2.here().name : 'TRAINING', () => {
+        const s = (D2 && D2.line()) || 'ROBO-DUCK IS LEVEL ' + ROBO + ' AT EVERYTHING';
         D.text(s, train.cx, train.cy - train.ph / 2 + 176, fit(s, 36, train.pw - 120), '#ffffff');
       });
     },
   };
+  // a button with a red dot on its corner while there is something new behind it (a dojo to visit, a coach to meet)
+  function drawNews(b) {
+    drawBtn(Object.assign({}, b, { draw: null }));
+    if (!b.news || !D.dojos || !D.dojos.news(b.news)) return;
+    const x = b.x + (b.w * b.sc) / 2 - 14, y = b.y - (b.h * b.sc) / 2 + 10, k = 1 + 0.12 * Math.sin(D.t * 6);
+    ctx.fillStyle = '#1a1420'; ctx.beginPath(); ctx.arc(x, y, 24 * k, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#e8404a'; ctx.beginPath(); ctx.arc(x, y, 18 * k, 0, TAU); ctx.fill();
+    D.text('!', x, y + 1, 30 * k, '#ffffff');
+  }
   function drawLesson(b) {
     const g = b.item, on = isOpen(g), c = cardBox(b, on ? 'card' : 'card_lock'), u = Math.min(c.w / 372, c.h / 558);
     D.spr('ic_' + g.icon, c.x, c.y + c.h * 0.24, 2.1 * u, 2.1 * u, 0, on ? 1 : 0.5);
@@ -390,12 +409,17 @@
     emit('run', { game: game.id, again: again });
     const T = TIERS[diff];
     if (!SAVE.told[game.id]) return;
+    const hi = D.dojos && D.dojos.hello();                // a new coach says who he is, the first time he trains him
+    if (hi) return say(hi, 'old_talk', 3.2);
     if (diff) say(T.name + ': x' + T.skill + ' SKILL!|' + pick(['SHOW ME, KID.', 'NO MERCY NOW.', 'MAKE IT COUNT!']), 'old_talk', 2);
-    else say(pick(['AGAIN! FROM THE TOP!', 'SHOW ME, KID.', 'THE TRIATHLON WON\'T WAIT!']), 'old_talk', 1.6);
+    else say(pick(D.dojos ? D.dojos.coach().go : ['AGAIN! FROM THE TOP!', 'SHOW ME, KID.', 'THE TRIATHLON WON\'T WAIT!']), 'old_talk', 1.6);
   }
-  // write the run into the stats. A continued run ends twice, so only what is new counts
+  // write the run into the stats. A continued run ends twice, so only what is new counts. Each point trains him the tier's
+  // times, and half as much again in his coach's own game
   function bank() {
-    const id = game.id, was = level(id), gain = (R.score - R.banked) * TIERS[R.diff || 0].skill;
+    const id = game.id, was = level(id), coachK = D.dojos ? D.dojos.bonus(id) : 0;
+    const gain = Math.round((R.score - R.banked) * TIERS[R.diff || 0].skill * (1 + coachK));
+    R.coachK = coachK;
     if (!R.continued) stat('runs', 1);
     stat(id + '_pts', gain);
     R.banked = R.score;
@@ -429,8 +453,8 @@
     layout() {
       const o = over;
       o.pw = Math.min(D.W - 60, 760);
-      const showC = !R.continued, showD = R.bread > 0 && !R.doubled;
-      const rows = (showC ? 1 : 0) + (showD ? 1 : 0) + 1;
+      const showC = !R.continued, showD = R.bread > 0 && !R.doubled, showN = !!R.opened;    // opened: the dojo a race win opened
+      const rows = (showC ? 1 : 0) + (showD ? 1 : 0) + (showN ? 1 : 0) + 1;
       o.tip = D.overTip ? D.overTip(game) : '';
       o.ph = 630 + rows * 132 + (o.tip ? 60 : 0);
       // a wide screen draws it as laid out, or smaller where it would not fit (all three rows of buttons and a tip)
@@ -439,6 +463,8 @@
       let y = o.cy - o.ph / 2 + 630 + (o.tip ? 60 : 0);
       o.btns = [];
       if (showC) { o.btns.push(Btn({ x: o.cx, y: y, w: bw, h: 116, color: 'green', icon: 'tv', label: 'CONTINUE', size: 44, on: doContinue })); y += 132; }
+      if (showN) { o.btns.push(Btn({ x: o.cx, y: y, w: bw, h: 116, color: 'green', icon: 'dojo', label: 'TO ' + R.opened.name, size: fit('TO ' + R.opened.name, 44, bw - 140),
+        on: () => leaveOver(() => D.dojos.travel(R.opened)) })); y += 132; }
       if (showD) { o.btns.push(Btn({ x: o.cx, y: y, w: bw, h: 116, color: 'green', icon: 'tv', label: 'x2 BREAD', size: 44, on: doDouble })); y += 132; }
       o.btns.push(Btn({ x: o.cx - hw / 2 - 12, y: y, w: hw, h: 116, color: 'orange', icon: 'retry', label: 'AGAIN', size: 38, on: () => leaveOver(startRun) }));
       o.btns.push(Btn({ x: o.cx + hw / 2 + 12, y: y, w: hw, h: 116, color: 'grey', icon: 'home', label: 'HOME', size: 38, on: () => leaveOver(toHome) }));
@@ -473,7 +499,7 @@
     const T = TIERS[R.diff || 0], k = clamp((G.ovT - 0.3) / 1.2, 0, 1), e = 1 - Math.pow(1 - k, 3);
     const at = R.xp0 + (R.xp1 - R.xp0) * e, lv = Math.floor(at + 1e-9);
     if (lv > o.lv) { o.lv = lv; o.flash = D.t; AU.play('buy'); vibrate(20); }
-    const big = '+' + Math.round(R.skill * e) + ' SKILL', tag = R.diff ? '  ' + T.name + ' x' + T.skill : '';
+    const big = '+' + Math.round(R.skill * e) + ' SKILL', tag = (R.diff ? '  ' + T.name + ' x' + T.skill : '') + (R.coachK ? '  COACH +' + Math.round(R.coachK * 100) + '%' : '');
     const f = Math.min(1, (o.pw - 110) / (D.textW(big, 56) + D.textW(tag, 34))), w = D.textW(big, 56 * f) + D.textW(tag, 34 * f);
     D.text(big, o.cx - w / 2, y, 56 * f, '#9cf27a', 'left');
     if (tag) D.text(tag, o.cx + w / 2, y + 4, 34 * f, '#9fd8ff', 'right');
@@ -811,7 +837,7 @@
     } else if (type === 'escape') {
       if (G.mode === 'play') { if (G.overlay === 'pause') closePause(); else if (!G.overlay) openPause(); }
       else if (G.overlay) G.overlay = null;
-      else if (G.mode !== 'home') setMode(G.mode === 'stats' ? 'train' : 'home');
+      else if (G.mode !== 'home') setMode({ stats: 1, dojos: 1, coaches: 1 }[G.mode] ? 'train' : 'home');
     }
   };
 
@@ -895,14 +921,17 @@
   });
 
   // what a mini game gets to work with
-  // tier(): the run's tier, 0 (NORMAL) to 4; always 0 in the lessons' legs of a race (the race has tiers of its own)
+  // tier(): the run's tier, 0 (NORMAL) to 4; in the lessons' legs of a race the dojo's (the race has tiers of its own).
+  // extras(): whether the lessons bring what they have further on (boxes, gulls, fish ...): always, but in a race only in the
+  // dojos after the old one
   D.kit = { R: R, SAVE: SAVE, TAU: TAU, clamp: clamp, lerp: lerp, rand: rand, pick: pick, addBread: addBread, stat: stat, record: record,
-    say: say, learned: learned, hint: hint, vibrate: vibrate, gameOver: gameOver, tier: () => (R.race ? 0 : R.diff || 0) };
+    say: say, learned: learned, hint: hint, vibrate: vibrate, gameOver: gameOver, tier: () => (R.race ? R.legTier || 0 : R.diff || 0),
+    extras: () => !R.race || !!R.extras };
   // what the daily goals and play stats build on
   D.shell = { G: G, R: R, SAVE: SAVE, PAGES: PAGES, OVERLAYS: OVERLAYS, Btn: Btn, drawBtn: drawBtn, panel: panel, popIn: popIn, uiScale: uiScale,
     fit: fit, bar: bar, cardBox: cardBox, toast: toast, after: after, save: save, num: num, stat: stat, level: level, toNext: toNext,
     isOpen: isOpen, lessons: lessons, owned: owned, openOverlay: openOverlay, setMode: setMode, game: () => game, ROBO: ROBO,
-    TIERS: TIERS, tierOf: tierOf, tiersOpen: tiersOpen };
+    TIERS: TIERS, tierOf: tierOf, tiersOpen: tiersOpen, page: page, drawPage: drawPage, grid: grid, refuse: refuse, hint: hint };
 
   // ---------------------------------------------------------------- boot
   D.onResize = function () {

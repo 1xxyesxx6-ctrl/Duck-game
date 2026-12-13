@@ -112,7 +112,8 @@
   D.on('run', (e) => {
     runs++;
     run = { game: e.game, frames: frames, t: now(), wins: S.num('race_wins') };
-    send('run_start', { game: e.game, again: e.again, lv: S.level(e.game), gear: gear(), day: dayNo(), t: Math.round(now() - t0), diff: S.R.diff });
+    send('run_start', { game: e.game, again: e.again, lv: S.level(e.game), gear: gear(), day: dayNo(), t: Math.round(now() - t0), diff: S.R.diff,
+      dojo: SAVE.dojo, coach: SAVE.coach });
   });
   D.on('bank', (e) => {
     const R = S.R, g = e.game, lv = S.level(g), fps = run ? (frames - run.frames) / Math.max(0.1, now() - run.t) : 0;
@@ -122,13 +123,18 @@
       bread: R.bread, cont: R.continued, lv: lv, fps: Math.round(fps), mouse: !!D.ptr.mouse, diff: R.diff, skill: e.skill,
       end: over ? R.end : undefined, foe: over ? R.foe : undefined });
     if (lv > e.was) send('level_up', { game: g, lv: lv });
-    if (g === 'race' && run && S.num('race_wins') > run.wins) send('race_win', { first: S.num('race_wins') === 1, secs: R.time });
+    if (g === 'race' && run && S.num('race_wins') > run.wins) {
+      const key = D.dojos.winsKey(D.dojos.here());
+      send('race_win', { first: S.num('race_wins') === 1, secs: R.time, dojo: SAVE.dojo, first_here: S.num(key) === 1, opened: R.opened ? R.opened.id : undefined });
+    }
     openIds().filter((id) => known.open.indexOf(id) < 0).forEach((id) => send('unlock', { game: id, day: dayNo() }));
     SAVE.own.filter((id) => known.own.indexOf(id) < 0).forEach((id) => { const it = D.ITEMS.find((x) => x.id === id); if (it && it.need) send('earn', { item: id }); });
     known = { open: openIds(), own: SAVE.own.slice() };
     if (run) { run.frames = frames; run.t = now(); }    // a continued run counts on from here
   });
   D.on('ad', (e) => send('ad', e));
+  D.on('dojo', (e) => send('dojo', { dojo: e.dojo, first: e.first, day: dayNo() }));      // he went to another dojo
+  D.on('coach', (e) => send('coach', { coach: e.coach, dojo: SAVE.dojo }));               // he picked another coach
   D.on('shop', (e) => {
     send('shop', { item: e.item, act: e.buy ? 'buy' : e.ok ? 'wear' : 'cant', why: e.why, price: e.price, bread: SAVE.bread });
     if (e.buy) known.own = SAVE.own.slice();

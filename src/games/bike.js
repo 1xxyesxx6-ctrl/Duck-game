@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   const D = window.DDD, W = D.world, AU = D.audio, ctx = D.ctx, M = D.A.meta.bike;
-  const { R, SAVE, TAU, clamp, lerp, rand, pick, addBread, stat, say, learned, vibrate, gameOver, tier } = D.kit;
+  const { R, SAVE, TAU, clamp, lerp, rand, pick, addBread, stat, say, learned, vibrate, gameOver, tier, extras: moreOn } = D.kit;
 
   // ---------------------------------------------------------------- numbers
   const GRAV = 950, PUSH = 230, ROLL = 200, SLOW = 220;     // falling; speed won by pedalling, lost by rolling, and never lost below SLOW
@@ -34,7 +34,7 @@
   }
   function spawn() {
     const last = R.roofs[R.roofs.length - 1], n = last ? last.i + 1 : 0, m = climb(n), hard = clamp((m - 3) / 45, 0, 1);
-    const more = !R.race && n > 0 && m > 3, flatIn = !!last && last.ramp < 0;   // more: the things in the way (not on race day)
+    const more = moreOn() && n > 0 && m > 3, flatIn = !!last && last.ramp < 0;   // more: the things in the way (on race day: in the later dojos)
     // after a roof that just ends this one is no higher, and close: the gap it leaves takes about two thirds of the top
     // speed (a wheel more than LEDGE under its edge hits the wall)
     const y = !last ? W.DECK : flatIn ? clamp(last.y - rand(0, 120), -170, 70) : clamp(last.y + rand(-130, 80), -110, 70);
@@ -322,8 +322,8 @@
   // ---------------------------------------------------------------- drawing
   const odd = (i, c, k) => Math.abs(Math.sin(i * 12.9 + c * 78.2 + k * 37.7) * 4375.8) % 1;     // always the same for the same window
   function scene() {
-    const m = D.A.meta.blocks;
-    W.tile('blocks', m.y0, 0.55);
+    const key = W.key('blocks'), m = D.A.meta[key];          // the dojo's own rooftops (its paint)
+    W.tile(key, m.y0, 0.55);
     const low = W.Y(m.y0 - m.h * m.scale);
     if (low < D.H) { ctx.fillStyle = 'rgb(' + m.bottom + ')'; ctx.fillRect(0, low - 1, D.W, D.H - low + 1); }
     for (const r of R.roofs) if (r.x1 > W.vl - 30 && r.x0 < W.vr + 30) house(r);

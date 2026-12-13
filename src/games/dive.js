@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   const D = window.DDD, ctx = D.ctx, W = D.world, AU = D.audio;
-  const { R, SAVE, TAU, clamp, lerp, rand, pick, addBread, stat, record, say, learned, hint, vibrate, gameOver, tier } = D.kit;
+  const { R, SAVE, TAU, clamp, lerp, rand, pick, addBread, stat, record, say, learned, hint, vibrate, gameOver, tier, extras: extrasOn } = D.kit;
   const lerpA = (a, b, t) => { let d = b - a; while (d > Math.PI) d -= TAU; while (d < -Math.PI) d += TAU; return a + d * t; };
 
   // ---------------------------------------------------------------- physics
@@ -75,11 +75,11 @@
     else told = false;
     extras(first, told);
   }
-  // what else this dive brings: none at first, then one, later sometimes two (never on race day)
+  // what else this dive brings: none at first, then one, later sometimes two (on race day: in the later dojos)
   function extras(first, told) {
     Object.assign(R, { hoop: null, gulls: [], ball: null, gold: null, bounced: false });
     const s = lvl(), can = Object.keys(FROM).filter((k) => s >= FROM[k]);
-    if (first || R.race || !can.length || Math.random() < 0.4) return;
+    if (first || !extrasOn() || !can.length || Math.random() < 0.4) return;
     const n = s >= 10 && can.length > 1 && Math.random() < 0.4 ? 2 : 1;
     for (let i = 0; i < n; i++) {
       const k = can.splice(Math.floor(Math.random() * can.length), 1)[0];

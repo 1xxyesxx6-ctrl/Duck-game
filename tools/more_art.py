@@ -13,10 +13,13 @@ Run:  python tools/more_art.py
 import json
 import math
 import os
+import random
 import re
 import sys
 
-from PIL import Image
+import numpy as np
+
+from PIL import Image, ImageDraw
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import art_kit as K  # noqa: E402
@@ -24,6 +27,7 @@ from art_kit import INK, RUST, WHITE, arc, brush, canvas, circle, dark, ellipse_
 
 GROUP = 'more'
 META = {}
+K_META = json.loads(re.search(r'= (\{.*\});', open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'manifest.js'), encoding='utf-8').read(), re.S).group(1))['meta']
 
 
 def piece(name, fn, w, h, ax, ay):
@@ -539,6 +543,392 @@ def make_wrestle_things():
     piece('no_hold', no_hold, 100, 100, 50, 50)
 
 
+# ================================================================== COACHES
+# The coaches of the three new dojos, drawn on the old coach's own sitting poses: the same body and head as his, so
+# each sits on the bucket where he sits and the speech bubble finds his head. Each has his own colours, his own hat and
+# his own thing to hold where the old duck holds his cane (planted in front of him, or up in his wing when he cheers):
+#   CAPTAIN (swim): a captain's cap, a red neckerchief, an oar with a red blade
+#   EL GRANDE (wrestle): a luchador's hood, a gold title belt
+#   ACE (bike): a racing helmet with goggles, a stopwatch round his neck, a pump to lean on and a chequered flag to wave
+COACH_SKINS = {
+    'captain': dict(body=(178, 200, 222), wing=(132, 158, 192), beak=(250, 156, 56), belly=(232, 240, 248)),
+    'grande': dict(body=(222, 170, 104), wing=(180, 128, 74), beak=(246, 150, 60), belly=(248, 216, 160)),
+    'ace': dict(body=(236, 112, 84), wing=(192, 78, 62), beak=(255, 198, 72), belly=(255, 206, 176)),
+}
+COACH_POSES = ('sit', 'talk', 'cheer', 'sigh')
+COACH_EYES = {'captain': 'sleepy', 'grande': 'determined', 'ace': 'normal'}     # how each looks sitting (the others: as the old duck)
+NAVY, OAR_RED, GOLD_BELT = (44, 58, 110), (214, 64, 64), (255, 206, 56)
+
+
+def coach_eyes(d, T, hx, hy, mode, lid):
+    """The duck kit's eyes, for the modes the coaches use. lid: the colour of a sleepy lid (his feathers, or his hood)."""
+    e1, e2 = (hx + 2, hy - 14), (hx + 22, hy - 18)
+    if mode == 'blink':
+        for (ex, ey), r in ((e1, 9), (e2, 7)):
+            stroke(d, T([(ex - r, ey), (ex, ey + 4), (ex + r, ey)]), 4, INK, amp=0.3)
+        return
+    if mode == 'happy':
+        for (ex, ey), r in ((e1, 9), (e2, 7)):
+            stroke(d, T([(ex - r, ey + 4), (ex, ey - 6), (ex + r, ey + 4)]), 5, INK, amp=0.3)
+        return
+    (rx1, ry1, rx2, ry2) = (10, 10, 8, 9) if mode == 'sleepy' else (11, 14, 9, 12)
+    for (ex, ey), rx, ry in ((e1, rx1, ry1), (e2, rx2, ry2)):
+        shape(d, T(ellipse_pts(ex, ey, rx, ry, 24)), WHITE, w=4, amp=0.5)
+    dy = 3 if mode == 'determined' else 5 if mode == 'sleepy' else 2
+    for (px, py), r in (((e1[0] + 4, e1[1] + dy), 5.5), ((e2[0] + 3, e2[1] + dy), 4.5)):
+        fillpoly(d, T(circle(px, py, r, 14)), INK)
+        fillpoly(d, T(circle(px - 2, py - 2, 1.8, 8)), WHITE)
+    if mode == 'sleepy':
+        for (ex, ey), rx, ry in ((e1, rx1, ry1), (e2, rx2, ry2)):
+            top = [(ex + rx * math.cos(a), ey + ry * math.sin(a)) for a in [math.pi + i * math.pi / 11 for i in range(12)]]
+            fillpoly(d, T(top + [(ex + rx, ey + 1), (ex - rx, ey + 1)]), lid)
+            stroke(d, T([(ex - rx - 2, ey + 1), (ex + rx + 2, ey)]), 4, INK, amp=0.2)
+    if mode == 'determined':
+        stroke(d, T([(e1[0] - 11, e1[1] - 24), (e1[0] + 8, e1[1] - 17)]), 5, INK, amp=0.3)
+        stroke(d, T([(e2[0] - 7, e2[1] - 21), (e2[0] + 9, e2[1] - 15)]), 5, INK, amp=0.3)
+
+
+def coach_bill(d, T, hx, hy, beak, col):
+    ub = [(hx + x, hy + y + 6) for x, y in K.UB]
+    lb = [(hx + x, hy + y + 6) for x, y in K.LB]
+    if beak in ('open', 'smile'):
+        open_a, low_a = (16, 22) if beak == 'open' else (8, 14)
+        fillpoly(d, T(ellipse_pts(hx + 40, hy + 13, 22, 10 if beak == 'open' else 7, 20)), (150, 30, 44))
+        fillpoly(d, T(ellipse_pts(hx + 36, hy + 17, 10, 4, 12)), (255, 120, 140))
+        ub = xform(ub, rot=-open_a, px=hx + 20, py=hy + 5)
+        lb = xform(lb, rot=low_a, px=hx + 22, py=hy + 12)
+    shape(d, T(lb), dark(col, 0.12), w=5, amp=0.8)
+    shape(d, T(ub), col, w=5, amp=0.8)
+    nx = sum(x for x, _ in ub) / len(ub) - 2
+    ny = sum(y for _, y in ub) / len(ub) - 3
+    fillpoly(d, T(circle(nx, ny, 2.2, 8)), INK)
+
+
+def captain_cap(d, H):
+    def U(pts):                                     # worn high, so his eyes show under the peak
+        return H([(x, y - 7) for x, y in pts])
+    shape(d, U([(-36, -28), (-46, -48), (-32, -62), (2, -68), (34, -60), (42, -44), (30, -28)]), (246, 246, 240), w=6, amp=0.8)
+    shape(d, U([(-36, -34), (32, -38), (33, -24), (-35, -21)]), NAVY, w=5, amp=0.4)
+    shape(d, U([(20, -27), (54, -25), (58, -17), (22, -18)]), (40, 38, 52), w=5, amp=0.4)            # the peak
+    shape(d, U(circle(-4, -30, 7, 14)), (255, 206, 56), w=3, amp=0.2)                                 # an anchor on the badge
+    stroke(d, U([(-4, -35), (-4, -25)]), 2, INK, amp=0)
+    stroke(d, U([(-8, -27), (-4, -24), (0, -27)]), 2, INK, amp=0)
+
+
+def neckerchief(d, H):
+    for tail in ([(2, 30), (-8, 52), (6, 48)], [(12, 30), (18, 54), (26, 44)]):
+        shape(d, H(tail), OAR_RED, w=4, amp=0.3)
+    shape(d, H(circle(7, 30, 8, 14)), OAR_RED, w=4, amp=0.3)
+
+
+def grande_hood(d, H, size):
+    """The luchador's hood of the WRESTLE mini game's masks, magenta and gold, painted on a layer of its own (its eye
+    holes cut out) and laid over his head, so that his own eyes, drawn after it, look out of it."""
+    img, d2 = canvas(*size)
+    mask((214, 52, 150), (255, 214, 58))(d2, H)
+    return img
+
+
+def title_belt(d, T, bx, by, brx, bry):
+    c = lambda x: 8 * (x / brx) ** 2
+    lim = lambda y: brx * math.sqrt(max(0.0, 1 - (y / bry) ** 2)) - 3
+    xs = [-brx + 2 * brx * i / 15 for i in range(16)]
+    edge = lambda y0, x: (bx + max(-lim(y0 + c(x)), min(lim(y0 + c(x)), x)), by + y0 + c(x))
+    shape(d, T([edge(-4, x) for x in xs] + [edge(12, x) for x in xs[::-1]]), (70, 46, 40), w=4, amp=0.3)
+    shape(d, T(ellipse_pts(bx + 26, by + 6, 22, 16, 28)), GOLD_BELT, w=5, amp=0.4)                   # the plate, with a ruby
+    shape(d, T(ellipse_pts(bx + 26, by + 6, 13, 9, 20)), (255, 236, 140), w=3, amp=0.2)
+    shape(d, T(circle(bx + 26, by + 6, 5, 10)), (226, 40, 70), w=3, amp=0.2)
+    for sx in (-1, 1):
+        fillpoly(d, T(circle(bx + 26 + sx * 17, by + 6, 2.4, 8)), (200, 140, 20))
+
+
+def ace_helmet(d, H):
+    dome = [(40, -22), (34, -44), (10, -60), (-22, -60), (-52, -48), (-80, -30), (-48, -26), (-20, -22)]
+    shape(d, H(dome), (246, 246, 250), w=6, amp=0.6)
+    fillpoly(d, H([(30, -46), (8, -58), (-24, -58), (-60, -42), (-62, -36), (-24, -48), (8, -48), (28, -40)]), (232, 56, 64))
+    for x, y in ((-30, -40), (-12, -44), (6, -44)):                                                    # vents
+        shape(d, H(rrect(x - 5, y - 3, x + 5, y + 3, 2)), (52, 50, 66), w=2, amp=0)
+    stroke(d, H([(36, -32), (-8, -30)]), 5, (52, 50, 66), amp=0.2)                                    # the goggles' strap
+    for gx, gy, r in ((8, -32, 9), (26, -34, 8)):
+        shape(d, H(circle(gx, gy, r, 16)), (120, 220, 255), w=4, amp=0.2)
+        stroke(d, H([(gx - 4, gy - 3), (gx, gy - 5)]), 2, WHITE, amp=0)
+
+
+def stopwatch(d, H):
+    stroke(d, H([(-14, 18), (4, 40)]), 3, INK, amp=0.2)
+    stroke(d, H([(22, 22), (10, 40)]), 3, INK, amp=0.2)
+    shape(d, H(rrect(2, 38, 12, 44, 2)), (190, 196, 210), w=3, amp=0)
+    shape(d, H(circle(7, 54, 12, 20)), (210, 216, 228), w=4, amp=0.2)
+    fillpoly(d, H(circle(7, 54, 8, 16)), WHITE)
+    stroke(d, H([(7, 54), (11, 48)]), 2, (226, 40, 60), amp=0)
+
+
+def oar(d, T, top, bottom, up):
+    """An oar from its grip (top) down to its blade (bottom); up: held up, the blade over his head."""
+    (x0, y0), (x1, y1) = top, bottom
+    outlined_stroke(d, T([top, bottom]), 7, (198, 144, 86), 13, amp=0.3)
+    a = math.degrees(math.atan2(y1 - y0, x1 - x0)) - 90
+    bx, by = (x1, y1)
+    blade = xform(rrect(-11, -46, 11, 6, 9), ox=bx, oy=by, rot=a)
+    shape(d, T(blade), OAR_RED, w=5, amp=0.4)
+    stroke(d, T(xform([(-8, -24), (8, -24)], ox=bx, oy=by, rot=a)), 5, WHITE, amp=0)
+    shape(d, T(circle(x0, y0, 6, 10)), (198, 144, 86), w=4, amp=0.2)
+
+
+def pump(d, T, x, ground, top):
+    shape(d, T(rrect(x - 22, ground - 8, x + 22, ground, 3)), (70, 66, 86), w=4, amp=0.2)
+    shape(d, T(rrect(x - 7, top + 6, x + 7, ground - 6, 4)), (200, 206, 220), w=5, amp=0.3)
+    stroke(d, T([(x - 4, top + 14), (x - 4, ground - 12)]), 2, WHITE, amp=0)
+    outlined_stroke(d, T([(x, top + 8), (x, top - 2)]), 4, (90, 90, 110), 9, amp=0)
+    shape(d, T(rrect(x - 16, top - 8, x + 16, top, 3)), (52, 50, 66), w=4, amp=0.2)
+    stroke(d, T([(x + 7, ground - 30), (x + 22, ground - 14), (x + 30, ground - 4)]), 4, (52, 50, 66), amp=0.3)   # the hose
+
+
+def wave_flag(d, T, gx, gy):
+    outlined_stroke(d, T([(gx - 5, gy + 30), (gx + 5, gy - 62)]), 5, (226, 226, 236), 11, amp=0.2)
+    n, cw, ch = 4, 11, 10
+    cells = [(i, j) for i in range(n) for j in range(3)]
+    ox, oy = gx + 6, gy - 62
+    fillpoly(d, T(rrect(ox, oy, ox + n * cw, oy + 3 * ch, 1)), WHITE)
+    for i, j in cells:
+        if (i + j) % 2 == 0:
+            fillpoly(d, T(rrect(ox + i * cw, oy + j * ch, ox + (i + 1) * cw, oy + (j + 1) * ch, 0)), (40, 36, 52))
+    K.brush(d, T(rrect(ox, oy, ox + n * cw, oy + 3 * ch, 1)), 4, INK, closed=True)
+
+
+def draw_coach(cid, pose):
+    S, p = COACH_SKINS[cid], K.EXTRA_POSES['old_' + pose]
+    C = 160                                         # the old duck's canvas: the same anchor, the same place on the bucket
+    size = (2 * C + 10, 2 * C + 10)
+    img, d = canvas(*size)
+
+    def T(pts):
+        return [(x + C, y + C + 10) for x, y in pts]
+
+    bx, by, brx, bry = p['body']
+    hx, hy = p['head']
+
+    def H(pts):                                     # from the middle of his head, as the things the duck wears
+        return T([(hx + x, hy + y) for x, y in pts])
+    shoulder = (bx + 8, by - 8)
+    if p['far'] is not None:
+        q = xform(K.WING, ox=shoulder[0] + 10, oy=shoulder[1] - 10, rot=p['far'], sx=0.92, sy=0.92)
+        shape(d, T(q), dark(S['wing'], 0.18), w=6, amp=1.2)
+    for (fx, fy), rot in (((bx + 26, by + bry + 24), 24), ((bx + 46, by + bry + 18), 18)):      # over the front of the bucket
+        outlined_stroke(d, T([(fx - 8, fy - 30), (fx, fy - 2)]), 7, S['beak'], 13, amp=0.4)
+        shape(d, T(xform(K.FOOT, ox=fx, oy=fy, rot=rot)), S['beak'], w=5, amp=0.8)
+    body = ellipse_pts(bx, by, brx, bry, 48)
+    tail = [(bx + x, by + y) for x, y in K.TAIL]
+    hair = [] if cid != 'captain' else [[(hx + x, hy + y) for x, y in [(-30, -14), (-44, -10), (-34, -4)]]]   # a tuft out of his cap
+    union(d, [T(body), T(tail), T(circle(hx, hy, 33, 40))] + [T(h) for h in hair], S['body'], w=7, amp=1.6, step=5)
+    fillpoly(d, T(ellipse_pts(bx + 10, by + 14, brx * 0.55, bry * 0.42, 30)), S['belly'])
+    fillpoly(d, T(ellipse_pts(hx - 8, hy + 16, 9, 6, 16)), (255, 150, 160))
+    if cid == 'grande':
+        title_belt(d, T, bx, by, brx, bry)
+        hood = grande_hood(d, H, size)
+        img.alpha_composite(hood)
+        d = ImageDraw.Draw(img)
+    eyes = p['eyes'] if p['eyes'] != 'sleepy' else COACH_EYES[cid]
+    coach_eyes(d, T, hx, hy, eyes, (214, 52, 150) if cid == 'grande' else S['body'])
+    if cid == 'captain' and eyes not in ('happy', 'blink'):                                    # bushy grey brows
+        up = 6 if eyes == 'brow' else 0
+        for (ex, ey), s_ in (((hx + 2, hy - 14), 1.0), ((hx + 22, hy - 18), 0.85)):
+            top = ey - 17 - up
+            stroke(d, T([(ex - 13 * s_, top + 6), (ex - 2, top - 2), (ex + 11 * s_, top + 1)]), 7, (120, 124, 140), amp=0.4)
+    if cid == 'ace' and eyes in ('normal', 'brow'):
+        for (ex, ey), s_ in (((hx + 2, hy - 14), 1.0), ((hx + 22, hy - 18), 0.85)):
+            top = ey - 18 - (5 if eyes == 'brow' else 0)
+            stroke(d, T([(ex - 10 * s_, top + 2), (ex + 9 * s_, top - 2)]), 5, INK, amp=0.3)
+    coach_bill(d, T, hx, hy, p['beak'], S['beak'])
+    if cid == 'captain':
+        captain_cap(d, H)
+        neckerchief(d, H)
+    if cid == 'ace':
+        ace_helmet(d, H)
+        stopwatch(d, H)
+    held, gy = p.get('cane'), by + bry + 54                    # gy: the ground in front of the bucket
+    gx, gy_up = xform([(-58, 0)], ox=shoulder[0], oy=shoulder[1], rot=p['wing'])[0]
+    if held == 'up' and cid == 'captain':
+        oar(d, T, (gx + 2, gy_up + 34), (gx - 2, gy_up - 50), True)
+    if held == 'up' and cid == 'ace':
+        wave_flag(d, T, gx, gy_up)
+    K.near_wing(d, T, shoulder, p['wing'], S['wing'])
+    if held == 'plant' and cid == 'captain':
+        oar(d, T, (bx + 70, by - 6), (bx + 88, gy - 6), False)
+    if held == 'plant' and cid == 'ace':
+        pump(d, T, bx + 86, gy, by - 4)
+    if p.get('extra') == 'sweat':
+        for dx, dy in ((-34, -34), (-46, -12)):
+            shape(d, T(move([(0, -10), (6, 2), (4, 8), (-4, 8), (-6, 2)], hx + dx, hy + dy)), (160, 220, 255), w=3, amp=0.3)
+    return img, C, C + 10
+
+
+def make_coaches():
+    for cid in COACH_SKINS:
+        for pose in COACH_POSES:
+            name = 'coach_%s_%s' % (cid, pose)
+            with own_seed(name):
+                img, ax, ay = draw_coach(cid, pose)
+            K.add(GROUP, name, img, ax, ay)
+
+
+# ================================================================== DOJOS
+# The dojos after the old one: the same yard on another side of town, at another time of day. Their sky, skyline, yard
+# wall, far rooftops (the BIKE mini game's) and dojo house are the original drawings in other paint: each flat colour
+# of them is swapped for another (the ink stays), into images of their own named '<image>_<dojo>'. The pool, its deck,
+# the ducks and everything in the games keep their colours, so a game reads the same in every dojo.
+#   harbor: noon by the sea, a blue sky, whitewashed walls and a blue roof, a navy banner
+#   neon:   night in the middle of town, a starry sky over lit windows, a plum dojo with a magenta banner, lit doors
+#   gold:   the golden hour on the rich side of town, a golden roof over red lacquered walls, a purple banner
+# The night's unlit windows are partly lit as well, some of them in neon pink and blue.
+SKY_BANDS = [(58, 64, 146), (92, 82, 170), (150, 96, 180), (224, 112, 154), (248, 146, 112), (255, 186, 102), (255, 222, 120)]
+SKY_STREAK, SKY_STAR = (255, 206, 168), (255, 250, 220)
+CITY = dict(back=(170, 130, 198), front=(138, 102, 174), unlit=(112, 82, 150), lit=(255, 218, 128), chimney=(150, 90, 96),
+            tower=(120, 86, 120), roof=(104, 74, 106), stripe=(236, 230, 240))
+BLOCKS = [(102, 74, 142), (90, 66, 128), (80, 58, 116), (126, 94, 164), (72, 52, 106), (58, 42, 86), (80, 58, 118),
+          (104, 76, 142), (108, 81, 141), (88, 64, 122)]
+BLOCK_LIT = (255, 206, 120)
+WALL = dict(brick=(182, 92, 76), mortar=(140, 64, 56), light=(204, 116, 96), gone=(90, 46, 40))
+HOUSE = dict(tin=(160, 164, 182), tin_d=(122, 124, 146), tin_l=(214, 220, 236), plank=(150, 112, 86), plank_d=(116, 84, 64),
+             plank_l=(171, 141, 120), red=(204, 72, 62), red_d=(143, 50, 43), red_l=(217, 118, 110), paper=(240, 228, 200))
+
+DOJO_PAINT = {
+    'harbor': dict(
+        sky=[(70, 136, 216), (88, 156, 228), (112, 178, 238), (140, 198, 244), (168, 214, 248), (196, 230, 252), (222, 242, 255)],
+        streak=(255, 255, 255), star=(70, 136, 216),
+        city=dict(back=(214, 208, 192), front=(178, 194, 210), unlit=(96, 126, 166), lit=(156, 196, 232), chimney=(206, 112, 88),
+                  tower=(156, 120, 92), roof=(122, 90, 70), stripe=(255, 255, 255)),
+        blocks=1.0, block_tint=(150, 180, 210), block_lit=(206, 232, 252),
+        wall=dict(brick=(232, 232, 224), mortar=(176, 190, 206), light=(244, 244, 238), gone=(124, 144, 166)),
+        house=dict(tin=(104, 160, 214), tin_d=(74, 120, 174), tin_l=(176, 214, 242), plank=(226, 220, 204), plank_d=(180, 174, 160),
+                   plank_l=(240, 236, 226), red=(46, 84, 164), red_d=(30, 56, 116), red_l=(96, 136, 206))),
+    'neon': dict(
+        sky=[(14, 14, 40), (20, 20, 56), (28, 26, 70), (40, 32, 86), (56, 40, 104), (80, 52, 124), (112, 64, 142)],
+        streak=(66, 48, 108), star=SKY_STAR,
+        city=dict(back=(48, 46, 96), front=(34, 32, 74), unlit=(24, 22, 54), lit=(255, 226, 122), chimney=(76, 44, 76),
+                  tower=(52, 42, 84), roof=(42, 34, 70), stripe=(255, 96, 186)),
+        blocks=0.5, block_tint=(64, 56, 120), block_lit=(255, 214, 120),
+        wall=dict(brick=(96, 56, 74), mortar=(64, 38, 56), light=(116, 70, 90), gone=(44, 26, 40)),
+        house=dict(tin=(66, 68, 104), tin_d=(48, 50, 82), tin_l=(104, 108, 156), plank=(96, 70, 88), plank_d=(72, 52, 68),
+                   plank_l=(122, 94, 112), red=(226, 58, 170), red_d=(150, 30, 120), red_l=(255, 140, 222), paper=(255, 226, 150))),
+    'gold': dict(
+        sky=[(150, 62, 112), (186, 78, 112), (222, 104, 98), (242, 138, 84), (250, 172, 76), (255, 204, 92), (255, 232, 150)],
+        streak=(255, 238, 196), star=(150, 62, 112),
+        city=dict(back=(228, 180, 116), front=(198, 142, 92), unlit=(152, 98, 68), lit=(255, 242, 176), chimney=(180, 92, 62),
+                  tower=(162, 112, 72), roof=(140, 92, 58), stripe=(255, 255, 255)),
+        blocks=0.85, block_tint=(200, 130, 90), block_lit=(255, 238, 170),
+        wall=dict(brick=(236, 208, 146), mortar=(196, 160, 102), light=(246, 224, 166), gone=(170, 130, 82)),
+        house=dict(tin=(236, 186, 66), tin_d=(196, 146, 46), tin_l=(255, 228, 140), plank=(172, 76, 62), plank_d=(130, 52, 46),
+                   plank_l=(198, 106, 88), red=(122, 54, 156), red_d=(86, 32, 112), red_l=(166, 108, 206))),
+}
+
+
+def repaint(img, swap):
+    """img with each colour of swap (rgb -> rgb) replaced; the rest, ink and see-through included, as it was."""
+    a = np.array(img.convert('RGBA'))
+    out = a.copy()
+    rgb = a[..., :3]
+    for old, new in swap.items():
+        hit = np.all(rgb == np.array(old, dtype=np.uint8), axis=-1)
+        out[hit, :3] = new
+    return Image.fromarray(out, 'RGBA')
+
+
+def light_windows(img, unlit, choices):
+    """The night: each window (a patch of the unlit colour) lit, or not, by its own throw of the dice."""
+    a = np.array(img.convert('RGBA'))
+    h, w = a.shape[:2]
+    hit = np.all(a[..., :3] == np.array(unlit, dtype=np.uint8), axis=-1)
+    seen = np.zeros_like(hit)
+    R = random.Random(77)
+    for y in range(h):
+        for x in range(w):
+            if not hit[y, x] or seen[y, x]:
+                continue
+            stack, patch = [(y, x)], []
+            seen[y, x] = True
+            while stack:
+                cy, cx = stack.pop()
+                patch.append((cy, cx))
+                for ny, nx in ((cy + 1, cx), (cy - 1, cx), (cy, cx + 1), (cy, cx - 1)):
+                    if 0 <= ny < h and 0 <= nx < w and hit[ny, nx] and not seen[ny, nx]:
+                        seen[ny, nx] = True
+                        stack.append((ny, nx))
+            if len(patch) > 60:                     # not a window
+                continue
+            r, col = R.random(), None
+            for p, c in choices:
+                if r < p:
+                    col = c
+                    break
+                r -= p
+            if col:
+                for cy, cx in patch:
+                    a[cy, cx, :3] = col
+    return Image.fromarray(a, 'RGBA')
+
+
+def make_dojos():
+    src = lambda n: Image.open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', n + '.png'))
+    files = {}
+    for dojo, P in DOJO_PAINT.items():
+        sky = dict(zip(SKY_BANDS, P['sky']))
+        sky.update({SKY_STREAK: P['streak'], SKY_STAR: P['star']})
+        city = {CITY[k]: v for k, v in P['city'].items()}
+        k, t = P['blocks'], P['block_tint']
+        blocks = {c: tuple(int(min(255, (c[i] * k + t[i] * (1 - k)) if k < 1 else (c[i] * 0.4 + t[i] * 0.6))) for i in range(3)) for c in BLOCKS}
+        blocks[BLOCK_LIT] = P['block_lit']
+        wall = {WALL[k]: v for k, v in P['wall'].items()}
+        house = {HOUSE[k]: v for k, v in P['house'].items()}
+        out = dict(sky=repaint(src('sky'), sky), city=repaint(src('city'), city), blocks=repaint(src('blocks'), blocks),
+                   wall=repaint(src('wall'), wall), cliff=repaint(src('cliff'), house))
+        if dojo == 'neon':
+            out['city'] = light_windows(out['city'], P['city']['unlit'],
+                                        [(0.3, P['city']['lit']), (0.05, (255, 96, 186)), (0.05, (110, 232, 255))])
+        for name, img in out.items():
+            key = '%s_%s' % (name, dojo)
+            K.save_png(img, key + '.png')
+            files[key] = 'assets/%s.png' % key
+            m = dict(K_META[name])
+            if name == 'sky':
+                m.update(top=list(P['sky'][0]), bottom=list(P['sky'][-1]))
+            if name == 'blocks':
+                m.update(bottom=list(blocks[tuple(K_META['blocks']['bottom'])]))
+            META[key] = m
+    return files
+
+
+def make_moon():
+    """The night's moon: full and a little cratered."""
+    def paint(d):
+        shape(d, circle(150, 150, 86, 48), (255, 246, 206), w=7, amp=1.0)
+        for x, y, r in ((122, 124, 18), (178, 168, 13), (142, 190, 9), (186, 116, 8)):
+            shape(d, circle(x, y, r, 18), (238, 224, 172), w=3, amp=0.4)
+        stroke(d, arc(150, 150, 70, 70, 200, 250, 10), 6, WHITE, amp=0.3)
+    piece('moon', paint, 300, 300, 150, 150)
+
+    def dojo_icon(d):                               # a little dojo roof over a door, for the DOJOS button
+        shape(d, rrect(16, 32, 56, 64, 2), (196, 132, 76), w=4, amp=0.3)
+        shape(d, rrect(28, 42, 44, 64, 1), (240, 228, 200), w=3, amp=0.2)
+        shape(d, [(2, 30), (12, 32), (22, 16), (50, 16), (60, 32), (70, 30), (62, 40), (10, 40)], (204, 72, 62), w=4, amp=0.4)
+        shape(d, rrect(30, 6, 42, 16, 2), (204, 72, 62), w=3, amp=0.2)
+    img, d = canvas(72, 72)
+    with own_seed('ic_dojo'):
+        dojo_icon(d)
+    K.add(GROUP, 'ic_dojo', img, 36, 38)
+
+    def whistle(d):                                 # a coach's whistle on its red cord, for the COACH button
+        stroke(d, arc(22, 26, 14, 16, 120, 400, 18), 4, (226, 56, 64), amp=0.3)
+        shape(d, [(26, 34), (60, 30), (62, 42), (44, 44)], (214, 220, 232), w=4, amp=0.3)
+        shape(d, circle(34, 46, 14, 20), (214, 220, 232), w=4, amp=0.3)
+        fillpoly(d, circle(34, 46, 5, 10), (90, 94, 112))
+        stroke(d, [(30, 40), (36, 37)], 2, WHITE, amp=0)
+    img, d = canvas(72, 72)
+    with own_seed('ic_coach'):
+        whistle(d)
+    K.add(GROUP, 'ic_coach', img, 36, 40)
+
+
 def write_manifest(frames, files):
     path = os.path.join(K.OUT, 'more.js')
     data = dict(images=files, frames=frames, meta=META)
@@ -560,8 +950,11 @@ def main():
     make_swim_things()
     make_bike_things()
     make_wrestle_things()
+    make_coaches()
+    make_moon()
+    looks = make_dojos()
     frames, files = K.pack_group(GROUP)
-    write_manifest(frames, files)
+    write_manifest(frames, dict(files, **looks))
     print('Done: %d drawings' % len(frames))
 
 

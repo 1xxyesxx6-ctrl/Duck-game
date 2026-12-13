@@ -1,5 +1,6 @@
 /* Duck Dunk Diving - the world: camera, the old dojo pool at sunrise, duck, ring, splashes, particles.
-   World units: x to the right from the diving board's edge, y UP from the water line. */
+   World units: x to the right from the diving board's edge, y UP from the water line.
+   The other dojos (src/dojos.js) are the same yard in other paint, at another time of day: W.setLook() picks it. */
 (function () {
   'use strict';
   const D = window.DDD, A = D.A, ctx = D.ctx;
@@ -12,6 +13,11 @@
     clouds: [], bubbles: [], parts: [], pops: [], splashes: [],
   });
   W.view = W.TOWER;
+  // the dojo's look: id names its images ('sky_neon' for 'sky'); sun: 'low' (rising or setting behind the town), 'high'
+  // (noon) or 'moon' (night, with stars); clouds: how much they show
+  W.look = { id: '', sun: 'low', clouds: 1 };
+  W.setLook = (look) => { W.look = Object.assign({ id: '', sun: 'low', clouds: 1 }, look); };
+  W.key = (name) => (W.look.id && A.meta[name + '_' + W.look.id] ? name + '_' + W.look.id : name);   // the dojo's own image, if it has one
   const rgb = (c) => 'rgb(' + c[0] + ',' + c[1] + ',' + c[2] + ')';
   W.X = (x) => W.cam.ox + x * W.cam.s;
   W.Y = (y) => W.cam.oy - y * W.cam.s;
@@ -72,6 +78,8 @@
       W.clouds.push({ name: 'cloud' + (1 + (i % 3)), x: W.vl - 450 + R() * span, y: 680 + R() * (top - 680),
         sp: 7 + R() * 14, sc: 0.62 + R() * 0.45 });
     }
+    W.stars = [];                                  // the night's: still, like the sky, twinkling each at its own pace
+    for (let i = 0; i < 70; i++) W.stars.push({ x: R(), y: R(), ph: R() * 6.28, sp: 1.5 + R() * 2.5, big: R() < 0.25 });
     W.bubbles = [];
     W.bubDepth = Math.min(540, Math.max(150, -W.vb));
     const x0 = W.POOL_L + 40, nb = Math.round(((W.vr - x0) * W.bubDepth) / 60000) + 3;
@@ -109,18 +117,22 @@
 
   // scene: a mini game's own scenery in front of the skyline, instead of the dojo and its pool
   W.drawBack = function (t, scene) {
-    const s = W.cam.s, M = A.meta, sm = M.sky, se = M.sea, cm = M.cliff, ci = M.city, wm = M.wall, pm = M.pool;
+    const s = W.cam.s, M = A.meta, K = W.key, L = W.look, sm = M[K('sky')], se = M.sea, cm = M[K('cliff')], ci = M.city, wm = M.wall, pm = M.pool;
     ctx.fillStyle = rgb(sm.top);
     ctx.fillRect(0, 0, D.W, D.H);
     const skyB = W.Y(sm.y0);                      // the sky gradient sits on the skyline, not the water
     ctx.fillStyle = rgb(sm.bottom); ctx.fillRect(0, skyB, D.W, D.H - skyB);
-    tile('sky', sm.y0 + sm.h * sm.scale, 1);
-    W.spr('rays', W.sunX, 470, 1, t * 0.05);     // the sun comes up behind the old town
-    W.spr('sun', W.sunX, 470, 1);
-    for (const c of W.clouds) W.spr(c.name, c.x + W.cam.x, c.y, c.sc);
-    tile('city', ci.y0 + ci.h * ci.scale, 0.8);
+    tile(K('sky'), sm.y0 + sm.h * sm.scale, 1);
+    if (L.sun === 'moon') drawNight(t);
+    else {
+      const sy = L.sun === 'high' ? Math.min(820, W.vt - 40) : 470;    // the sun comes up behind the old town (or stands high at noon)
+      W.spr('rays', W.sunX, sy, 1, t * 0.05);
+      W.spr('sun', W.sunX, sy, 1);
+    }
+    for (const c of W.clouds) W.spr(c.name, c.x + W.cam.x, c.y, c.sc, 0, L.clouds);
+    tile(K('city'), ci.y0 + ci.h * ci.scale, 0.8);
     if (scene) return scene();
-    tile('wall', wm.h * wm.scale, 0);
+    tile(K('wall'), wm.h * wm.scale, 0);
     tile('sea', 0, 0);
     const bottom = W.Y(-se.h * se.scale);
     if (bottom < D.H) { ctx.fillStyle = rgb(se.bottom); ctx.fillRect(0, bottom - 1, D.W, D.H - bottom + 1); }
@@ -132,9 +144,24 @@
     const lx = W.X(pm.left);
     ctx.fillStyle = rgb(pm.ground); ctx.fillRect(0, W.Y(pm.deck), lx, (pm.deck - pm.floor) * s);
     ctx.fillStyle = '#1a1420'; ctx.fillRect(lx - 3 * s, W.Y(0), 6 * s, -pm.floor * s);
-    ctx.drawImage(D.IM.cliff, W.X(cm.x0), W.Y(cm.y0), cm.w * s, cm.h * s);
+    ctx.drawImage(D.IM[K('cliff')], W.X(cm.x0), W.Y(cm.y0), cm.w * s, cm.h * s);
     if (D.tall) W.spr('sign', -150, W.GROUND - 2, 0.72); else W.spr('sign', -229, W.GROUND - 2, 1);
   };
+  // the night sky: stars over the town (in screen space, as still as the sky), and the moon where the sun would rise
+  function drawNight(t) {
+    const top = Math.max(0, W.Y(W.vt)), bottom = W.Y(560), u = D.S ? 1 / D.S : 1;
+    ctx.fillStyle = '#fffadc';
+    for (const st of W.stars) {
+      const x = st.x * D.W, y = top + st.y * (bottom - top), a = 0.45 + 0.55 * Math.abs(Math.sin(t * st.sp + st.ph));
+      const k = Math.max(2 * u, (st.big ? 5 : 3) * W.cam.s);
+      ctx.globalAlpha = a;
+      ctx.fillRect(x - k, y - k / 3, 2 * k, (2 * k) / 3);
+      ctx.fillRect(x - k / 3, y - k, (2 * k) / 3, 2 * k);
+    }
+    ctx.globalAlpha = 1;
+    const low = W.vt < 800;                       // a game seen from close by has little sky: a smaller moon, lower
+    W.spr('moon', W.sunX, low ? W.vt - 80 : 760, low ? 0.7 : 1);
+  }
 
   // the duck and everything he wears. look: the item id per slot, like SAVE.wear (see items.js)
   function dress(x, y, pose, rot, sc, look) {

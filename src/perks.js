@@ -15,7 +15,7 @@
     helmet: { icon: 'ic_bike', text: 'SAVES 1 BAD LANDING IN BIKE', fx: { save: 1 } },
     rocket: { icon: 'ic_bike', text: 'FASTER PEDALS IN BIKE', fx: { push: 0.25 } },
     mask: { icon: 'ic_wrestle', text: 'LONGER DIZZY IN WRESTLE', fx: { dizzy: 0.25 } },
-    laurel: { icon: 'ic_race', text: 'SLOWER ROBO-DUCK IN RACE', fx: { robo: 0.05 } },
+    laurel: { icon: 'ic_race', text: 'SLOWER RIVALS IN RACE', fx: { robo: 0.05 } },
     party: { icon: 'bread', text: '+10% BREAD', fx: { bread: 0.1 } },
     shades: { icon: 'bread', text: '+10% BREAD', fx: { bread: 0.1 } },
     bowtie: { icon: 'bread', text: '+10% BREAD', fx: { bread: 0.1 } },

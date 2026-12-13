@@ -22,7 +22,7 @@
     { id: 'bike_score', game: 'bike', score: true, n: [4, 1.5, 20], tier: 2, text: 'SCORE {n} IN BIKE' },
     { id: 'ringouts', game: 'wrestle', stat: 'ringouts', n: [4, 1, 12], tier: 1, text: '{n} RING-OUTS' },
     { id: 'blocks', game: 'wrestle', stat: 'blocks', n: [5, 1.5, 15], tier: 0, text: 'BLOCK {n} CHARGES' },
-    { id: 'race', game: 'race', stat: 'race_wins', n: [1, 0, 1], tier: 2, text: 'BEAT ROBO-DUCK', won: true },
+    { id: 'race', game: 'race', stat: 'race_wins', n: [1, 0, 1], tier: 2, text: 'WIN A RACE', won: true },
     { id: 'runs', stat: 'runs', n: [5, 0, 5], tier: 0, text: 'PLAY {n} RUNS' },
     { id: 'bread', stat: 'bread', n: [15, 0, 15], tier: 0, text: 'FIND {n} BREAD' },
   ];
