@@ -1,5 +1,7 @@
 /* Duck Dunk Diving - lesson one: diving. Hold to charge, let go to leap off the dojo's diving tower, tap to flap
-   (2 per dive), dunk into the ring. */
+   (2 per dive), dunk into the ring. Further on a dive can bring more: a hoop in the air (fly through it for 2 more),
+   gulls (one knocks him back), a beach ball on the water (bounce off it into the ring: a trick shot) and a second,
+   gold ring further off (a dunk in it counts double). */
 (function () {
   'use strict';
   const D = window.DDD, ctx = D.ctx, W = D.world, AU = D.audio;
@@ -22,13 +24,18 @@
   const assist = () => clamp(1 - R.score / 14, 0, 1);
   const PSPEED0 = 0.7;
   const FLAPS = () => 2 + D.perks.get('flaps');          // a propeller hat gives one more
+  // the extras a dive can bring, from these scores on; their tips, the first time in a run
+  const FROM = { hoop: 2, ball: 4, gull: 5, gold: 8 };
+  const TIPS = { hoop: 'FLY THROUGH THE HOOP|FOR 2 MORE!', ball: 'BOUNCE OFF THE BALL|FOR A TRICK SHOT!', gull: 'MIND THAT GULL!|IT KNOCKS YOU BACK.',
+    gold: 'THE GOLD RING|COUNTS DOUBLE!' };
+  const HOOP = 62, GULL = 74, BALL = 52;                // how near the hoop's middle counts as through; a gull's and the ball's reach
 
   // ---------------------------------------------------------------- the dive
   const ring = { base: 620, amp: 0, spd: 1, ph: 0, sc: 1, x: 620, pop: 1, bounce: 0 };
   const duck = { x: L0.x, y: L0.y, vx: 0, vy: 0, rot: 0, pose: 'stand', vis: true, flapT: 0, flaps: 2, rim: false };
   function start() {
     Object.assign(R, { phase: 'respawn', pt: 0.2, power: 0, pdir: 1, pspeed: PSPEED0, wind: 0, streak: 0, picks: [], missX: 0,
-      failPlayed: false, toldMove: false, toldWind: false, ring: ring, duck: duck });
+      failPlayed: false, toldMove: false, toldWind: false, ring: ring, duck: duck, told: {}, hoop: null, gulls: [], ball: null, gold: null, bounced: false });
     ring.base = 620;
     newRing(true);
     placeDuck();
@@ -56,8 +63,48 @@
     if (s >= 7 && Math.random() < 0.75) R.wind = (Math.random() < 0.5 ? -1 : 1) * rand(40, Math.min(240, 60 + (s - 7) * 12));
     spawnPicks();
     // the coach warns once per run when the ring starts moving and when the wind picks up
+    let told = true;
     if (ring.amp && !R.toldMove) { R.toldMove = true; say('IT MOVES NOW.|TIME YOUR JUMP!', 'old_talk', 2.2); }
     else if (R.wind && !R.toldWind) { R.toldWind = true; say('FEEL THAT WIND?|LEAN INTO IT!', 'old_talk', 2.2); }
+    else told = false;
+    extras(first, told);
+  }
+  // what else this dive brings: none at first, then one, later sometimes two (never on race day)
+  function extras(first, told) {
+    Object.assign(R, { hoop: null, gulls: [], ball: null, gold: null, bounced: false });
+    const s = R.score, can = Object.keys(FROM).filter((k) => s >= FROM[k]);
+    if (first || R.race || !can.length || Math.random() < 0.4) return;
+    const n = s >= 10 && can.length > 1 && Math.random() < 0.4 ? 2 : 1;
+    for (let i = 0; i < n; i++) {
+      const k = can.splice(Math.floor(Math.random() * can.length), 1)[0];
+      ({ hoop: addHoop, gull: addGull, ball: addBall, gold: addGold })[k]();
+      if (!told && TIPS[k] && !R.told[k]) { R.told[k] = told = true; say(TIPS[k], 'old_talk', 2.2); }
+    }
+    if (R.hoop) R.picks = R.picks.filter((p) => Math.hypot(p.x - R.hoop.x, p.y - R.hoop.y) > 160);   // no bread in the hoop's way
+  }
+  function onPath(x, k) {                               // the point k of the way along a jump that lands at x
+    const v = solveV(x, R.wind), t = flightT(v) * k, vx = v * Math.cos(ANG), vy = v * Math.sin(ANG);
+    return { x: L0.x + vx * t + 0.5 * R.wind * t * t, y: L0.y + vy * t - 0.5 * GRAV * t * t };
+  }
+  function addHoop() {                                  // in the air on the way to the ring, a little off it
+    for (let i = 0; i < 10; i++) {
+      const p = onPath(ring.base + rand(-60, 60), rand(0.35, 0.6)), y = p.y + rand(-20, 80);
+      if (W.Y(y + 110) > (D.tall ? 300 : 210) && p.x > 120) { R.hoop = { x: p.x, y: y, got: false, last: -1e9 }; return; }
+    }
+  }
+  function addGull() {                                  // flying to and fro across the way, about as high as the jump goes
+    const p = onPath(ring.base, rand(0.3, 0.55)), dir = pick([-1, 1]);
+    R.gulls.push({ x: rand(W.vl + 100, W.vr - 100), y: clamp(p.y + rand(-60, 60), 160, 620), dir: dir, sp: rand(140, 220), ph: rand(0, TAU), hit: false, vx: 0, vy: 0, rot: 0 });
+  }
+  function addBall() {                                  // floating on the water, short of the ring or past it
+    const before = ring.base - ring.amp - 170, after = ring.base + ring.amp + 170;
+    const x = before > W.POOL_L + 140 && (after > W.vr - 80 || Math.random() < 0.6) ? rand(W.POOL_L + 140, before) : after < W.vr - 80 ? rand(after, W.vr - 80) : null;
+    if (x !== null) R.ball = { x: x, sq: 0, ph: rand(0, TAU) };
+  }
+  function addGold() {                                  // a smaller ring, still, well apart from the other
+    const lo = Math.max(320, W.POOL_L + 200), hi = Math.min(1000, W.vr - 110), far = ring.amp + 260;
+    const x = ring.base + far < hi ? rand(ring.base + far, hi) : ring.base - far > lo ? rand(lo, ring.base - far) : null;
+    if (x !== null) R.gold = { base: x, amp: 0, spd: 1, ph: 0, sc: ring.sc * 0.72, x: x, pop: 0, bounce: 0, gold: true };
   }
   function spawnPicks() {
     R.picks = [];
@@ -114,6 +161,26 @@
       if (duck.vx < 0) duck.vx = 0;
       if (!duck.wall) { duck.wall = true; AU.play('bonk'); W.pop('OOF!', duck.x + 60, duck.y + 90, 60, '#ffffff', 0.8); }
     }
+    const h0 = R.hoop;
+    if (h0 && !h0.got && duck.x - duck.vx * h < h0.x && duck.x >= h0.x && Math.abs(duck.y - h0.y) < HOOP) {   // through the hoop
+      h0.got = true; R.score += 2; stat('hoops', 1);
+      AU.play('coin'); vibrate(15); W.sparkles(h0.x, h0.y, 10); W.pop('HOOP! +2', h0.x, h0.y + 130, 64, '#ffd640', 0.9);
+    }
+    for (const g of R.gulls) {                            // a gull in the way: he bounces back off it
+      if (g.hit || Math.hypot(g.x - duck.x, g.y - duck.y) > GULL) continue;
+      Object.assign(g, { hit: true, vx: g.dir * 160, vy: 280 });
+      duck.vx = -Math.abs(duck.vx) * 0.25; duck.vy = Math.min(duck.vy, 0) - 160;
+      stat('gulls', 1);
+      AU.play('bonk'); vibrate(40); W.feathers(g.x + 20, g.y, 5);
+      W.pop('SQUAWK!', g.x, g.y + 120, 60, '#ffffff', 0.8);
+    }
+    const b = R.ball;
+    if (b && duck.vy < 0 && Math.abs(duck.x - b.x) < BALL + 28 && duck.y < WATER + 2 * BALL + 20 && duck.y > WATER + 20) {   // onto the ball: boing
+      duck.vy = Math.max(560, -duck.vy * 0.7); duck.vx *= 0.9; duck.y = WATER + 2 * BALL + 20;
+      b.sq = 1; R.bounced = true;
+      AU.play('flap'); AU.play('bonk'); vibrate(20);
+      W.pop('BOING!', b.x, 260, 60, '#ffffff', 0.8);
+    }
     for (const p of R.picks) {
       if (!p.got && Math.abs(p.x - duck.x) < 78 && Math.abs(p.y - duck.y) < 78) {
         p.got = true; addBread(1); AU.play('coin'); W.sparkles(p.x, p.y, 6); W.pop('+1', p.x, p.y + 40, 50, '#ffe08a', 0.8);
@@ -134,34 +201,38 @@
     }
   }
   function land() {
-    const dx = duck.x - ring.x, a = assist();
-    const zone = (66 + 12) * ring.sc, outer = (112 + 16) * ring.sc * (1 + 0.25 * a);
-    if (Math.abs(dx) <= zone * (1 + 0.45 * a)) return dunk(Math.abs(dx) <= zone * 0.36 * (1 + D.perks.get('perfect')), duck.rim);
+    const g = R.gold && Math.abs(duck.x - R.gold.x) < Math.abs(duck.x - ring.x) ? R.gold : ring;   // the ring he comes down nearer to
+    const dx = duck.x - g.x, a = assist();
+    const zone = (66 + 12) * g.sc, outer = (112 + 16) * g.sc * (1 + 0.25 * a);
+    if (Math.abs(dx) <= zone * (1 + 0.45 * a)) return dunk(Math.abs(dx) <= zone * 0.36 * (1 + D.perks.get('perfect')), duck.rim, g);
     if (Math.abs(dx) <= outer && !duck.rim) {         // bonk off the rim: 50/50 in or out
       duck.rim = true;
       duck.y = WATER + 2;
       duck.vy = 420;
-      duck.vx = Math.random() < 0.5 ? (ring.x - duck.x) / 0.6 : Math.sign(dx) * 230;
-      ring.bounce = 1;
+      duck.vx = Math.random() < 0.5 ? (g.x - duck.x) / 0.6 : Math.sign(dx) * 230;
+      g.bounce = 1;
       AU.play('bonk');
       W.pop('BONK!', duck.x, 200, 60, '#ffffff', 0.8);
       return;
     }
     miss();
   }
-  function dunk(perfect, lucky) {
+  function dunk(perfect, lucky, g) {
     R.phase = 'dunk'; R.pt = 0;
     duck.vis = false;
-    const pts = perfect ? 2 + Math.min(3, R.streak) : 1;
+    const gold = !!g.gold, trick = R.bounced;
+    const pts = (perfect ? 2 + Math.min(3, R.streak) : 1) * (gold ? 2 : 1) + (trick ? 2 : 0);
     R.streak = perfect ? R.streak + 1 : 0;
     R.score += pts;
-    addBread(perfect ? 2 : 1);
-    W.splash(ring.x, perfect ? 1.0 : 0.85);
-    ring.bounce = 1;
-    const label = lucky ? 'LUCKY DUNK!' : perfect ? (R.streak > 1 ? 'PERFECT x' + R.streak : 'PERFECT!') : 'DUNK!';
-    W.pop(label, ring.x, 300, perfect ? 92 : 80, perfect ? '#ffd640' : '#ffffff', 1.3);
-    W.pop('+' + pts, ring.x, 190, 60, '#9cf27a', 1.1);
-    if (perfect) W.sparkles(ring.x, 60, 12);
+    addBread((perfect ? 2 : 1) + (gold ? 2 : 0));
+    if (gold) stat('golds', 1);
+    if (trick) stat('tricks', 1);
+    W.splash(g.x, perfect ? 1.0 : 0.85);
+    g.bounce = 1;
+    const label = trick ? 'TRICK SHOT!' : gold ? (perfect ? 'GOLD PERFECT!' : 'GOLD DUNK!') : lucky ? 'LUCKY DUNK!' : perfect ? (R.streak > 1 ? 'PERFECT x' + R.streak : 'PERFECT!') : 'DUNK!';
+    W.pop(label, g.x, 300, perfect || gold || trick ? 92 : 80, perfect || gold || trick ? '#ffd640' : '#ffffff', 1.3);
+    W.pop('+' + pts, g.x, 190, 60, '#9cf27a', 1.1);
+    if (perfect || gold || trick) W.sparkles(g.x, 60, 12);
     AU.play('dunk', perfect);
     vibrate(perfect ? [20, 40, 20] : 25);
     stat('dunks', 1);
@@ -192,11 +263,22 @@
     if (R.pt < 0.42) return;
     Object.assign(duck, { vis: true, pose: 'wet', x: R.missX, y: 24 + Math.sin(D.t * 3) * 6, rot: Math.sin(D.t * 2) * 0.12 });
   }
+  function things(dt) {                                // the gulls fly, the ball bobs, the gold ring pops up
+    for (const g of R.gulls) {
+      if (g.hit) { g.vy -= 900 * dt; g.x += g.vx * dt; g.y += g.vy * dt; g.rot += 8 * dt; continue; }
+      g.x += g.dir * g.sp * dt;
+      if (g.x > W.vr + 160) g.x = W.vl - 150; else if (g.x < W.vl - 160) g.x = W.vr + 150;
+    }
+    if (R.ball) R.ball.sq = Math.max(0, R.ball.sq - dt * 3);
+    const o = R.gold;
+    if (o) { o.pop = Math.min(1, o.pop + dt * 2.8); o.bounce = Math.max(0, o.bounce - dt * 2.2); }
+  }
   function update(dt) {
     R.pt += dt;
     ring.x = ring.base + ring.amp * Math.sin(R.time * ring.spd + ring.ph);
     ring.pop = Math.min(1, ring.pop + dt * 2.8);
     ring.bounce = Math.max(0, ring.bounce - dt * 2.2);
+    things(dt);
     switch (R.phase) {
       case 'respawn':
         duck.pose = 'happy';
@@ -247,12 +329,29 @@
     ctx.fillStyle = '#1a1420';
     for (let i = 1; i < 4; i++) ctx.fillRect(x0 + (w * i) / 4 - s, y, 3 * s, h * 0.4);
   }
+  function goldRing(part) {                             // the gold ring, drawn as the dunk ring is (world.js drawRing)
+    const o = R.gold, k = o.sc * (o.pop < 1 ? 0.2 + 0.8 * W.easeOutBack(o.pop) : 1);
+    const y = 6 + Math.sin(D.t * 2.2 + 1) * 3 - Math.sin(o.bounce * Math.PI) * 10 * o.bounce;
+    if (part === 'back') { W.spr('ripple', o.x, 2, k * (1 + 0.08 * Math.sin(D.t * 3)), 0, 0.7); W.spr('ring_gold_back', o.x, y, k); }
+    else { W.spr('ring_gold_front', o.x, y, k); if (Math.floor(D.t * 3) % 4 === 0) W.spr('sparkle', o.x + 60 * k, y + 30, 0.7, D.t * 3); }
+  }
   function world() {
     W.drawRing('back', ring.x, ring.sc, D.t, ring.pop, ring.bounce);
+    if (R.gold) goldRing('back');
+    const b = R.ball;
+    if (b) W.spr('ball', b.x, WATER + BALL - 30 + Math.sin(D.t * 2 + b.ph) * 4 - b.sq * 14, 1 + b.sq * 0.12, Math.sin(D.t * 0.8 + b.ph) * 0.4);
     for (const p of R.picks) if (!p.got) W.spr('bread', p.x, p.y + Math.sin(D.t * 3 + p.ph) * 8, 1, Math.sin(D.t * 2 + p.ph) * 0.2);
+    const h = R.hoop;
+    if (h) W.spr('hoop_back', h.x, h.y, 1, Math.sin(D.t * 1.5) * 0.04);
     if (R.phase === 'charge') { drawPreview(); drawMeter(); }
     if (duck.vis) W.drawDuck(duck.x, duck.y, duck.pose, duck.rot, SAVE.wear);
+    if (h) { W.spr('hoop_front', h.x, h.y, 1, Math.sin(D.t * 1.5) * 0.04); if (h.got) W.spr('sparkle', h.x, h.y + 100, 0.8, D.t * 4); }
     W.drawRing('front', ring.x, ring.sc, D.t, ring.pop, ring.bounce);
+    if (R.gold) goldRing('front');
+    for (const g of R.gulls) {
+      const fl = Math.floor(D.t * 8 + g.ph) % 2, dir = g.hit ? 1 : g.dir;
+      D.spr('gull' + (1 + fl), W.X(g.x), W.Y(g.y + Math.sin(D.t * 3 + g.ph) * 14), dir * W.cam.s, W.cam.s, g.rot);
+    }
     // flew off the top of the screen: point at it
     if (duck.vis && W.Y(duck.y + 50) < 0) D.spr('ic_play', clamp(W.X(duck.x), 40, D.W - 40), 46, 0.7, 0.7, -Math.PI / 2);
   }
@@ -277,14 +376,14 @@
 
   D.addGame({
     id: 'dive', name: 'DIVE', icon: 'fly', over: 'SPLASH!',
-    stats: { dunks: 'DUNKS', perfect: 'PERFECT DUNKS', streak: 'BEST STREAK' },
+    stats: { dunks: 'DUNKS', perfect: 'PERFECT DUNKS', streak: 'BEST STREAK', hoops: 'HOOPS', golds: 'GOLD DUNKS', tricks: 'TRICK SHOTS' },
     how: [['ic_hand', 'HOLD TO CHARGE'], ['ic_play', 'LET GO TO JUMP'], ['feather', 'TAP TO FLAP, MAX 2'], ['ring', 'DUNK IN THE RING!'],
-      ['bread', 'BREAD BUYS OUTFITS']],
+      ['ball', 'HOOPS AND BALLS SCORE MORE', 0.5], ['gull1', 'MIND THE GULLS', 0.45], ['bread', 'BREAD BUYS OUTFITS']],
     // the first dive ever: the coach talks you through it ('|' breaks a line)
     lesson: () => (R.phase === 'aim' || R.phase === 'respawn' ? 'LESSON ONE: DIVING.|HOLD TO CHARGE, KID!' : R.phase === 'charge' ? 'NOW... LET GO!' : null),
     start: start, revive: revive, down: down, up: up, update: update, world: world, hud: hud,
     idle(dt) { R.pt += dt; missBob(); },
     pause() { AU.chargeStop(); if (R.phase === 'charge') R.phase = 'aim'; },
-    test: { solveV: solveV, VMIN: VMIN, VMAX: VMAX },   // for automated play
+    test: { solveV: solveV, flightT: flightT, VMIN: VMIN, VMAX: VMAX, extras: extras },   // for automated play
   });
 })();

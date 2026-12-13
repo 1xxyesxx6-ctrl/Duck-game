@@ -2,7 +2,11 @@
 /* Duck Dunk Diving - plays the game in a headless browser, in real time, with uneven frames (screens never draw evenly
    long frames, and a robot player at exactly 1/60 s once hid a bug that killed every bike run).
 
-   node tools/play_test.js [race|wrestle|all] [--shots DIR] [--runs N] [--size WxH]
+   node tools/play_test.js [race|wrestle|bike|swim|dive|lessons|all] [--shots DIR] [--runs N] [--size WxH] [--quit N] [--secs S]
+
+   --quit: the wrestling robot stands still after this many ring-outs (3), to be pushed out
+   --react MIN,MAX: how soon the wrestling robot reacts, in s (0.12,0.28; a person: about 0.22,0.42)
+   --secs: how long a lesson's robot may play (120), the CONTINUE included
 
    Runs take turns at 1280x720 and 390x844 (a phone), unless --size names one.
 
@@ -14,7 +18,7 @@ const { chromium } = require('playwright');
 const ROOT = path.join(__dirname, '..');
 const args = process.argv.slice(2), what = args.find((a) => !a.startsWith('--')) || 'all';
 const opt = (k, d) => { const i = args.indexOf('--' + k); return i >= 0 ? args[i + 1] : d; };
-const SHOTS = opt('shots', null), RUNS = +opt('runs', 1), SIZE = opt('size', null);
+const SHOTS = opt('shots', null), RUNS = +opt('runs', 1), SIZE = opt('size', null), QUIT = +opt('quit', 3), REACT = opt('react', '0.12,0.28').split(',').map(Number);
 const sizeOf = (n) => (SIZE ? SIZE.split('x').map(Number) : n % 2 ? [390, 844] : [1280, 720]);
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png' };
 
@@ -89,8 +93,8 @@ const RACE_BOT = () => {
 // dizzy, each after a human's reaction time, and stops the clock for a photo the first time a moment comes (see PHOTO).
 // After window.__botQuit ring-outs it stands still, to be pushed out.
 const PHOTO = { 'ready:idle': 1.2, 'fight:wind': 0.25, 'fight:stun': 0.12, 'fight:skid': 0.12, 'fight:back': 0.1, 'fight:out': 0.3,
-  'fight:enter': 0.45, 'ko:win': 0.45 };
-const WRESTLE_BOT = (photo) => {
+  'fight:enter': 0.45, 'ko:win': 0.45, 'fight:gwind': 0.25, 'fight:recoil': 0.08, 'fight:glunge': 0.15 };
+const WRESTLE_BOT = ([photo, rmin, rmax]) => {
   const D = window.DDD, R = D.debug.R, him = D.games.find((g) => g.id === 'wrestle').test.him;
   let held = false, seen = '', since = 0, react = 0.2, wait = 0, last = performance.now();
   const log = (window.__botLog = []), lets = (window.__botLets = []), shot = {};
@@ -102,7 +106,7 @@ const WRESTLE_BOT = (photo) => {
   function think() {
     const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000), key = R.phase + ':' + him.state;
     last = now;
-    if (key !== seen) { seen = key; since = 0; react = 0.12 + Math.random() * 0.16; wait = 0.03 + Math.random() * 0.3; log.push(key); }
+    if (key !== seen) { seen = key; since = 0; react = rmin + Math.random() * (rmax - rmin); wait = 0.03 + Math.random() * 0.3; log.push(key); }
     since += dt;
     if (photo[key] && !shot[key] && since >= photo[key] && !D.game.overlay) { shot[key] = 1; window.__photo = key; window.__hold = true; }
     if (D.game.overlay || D.game.mode !== 'play') return press(false);
@@ -110,12 +114,115 @@ const WRESTLE_BOT = (photo) => {
     if (R.phase !== 'fight' || R.beaten >= window.__botQuit) return press(false);
     if (since < react) return;                              // still seeing it
     const s = him.state;
-    if (s === 'wind' || s === 'lunge') press(true);
-    else if (s === 'stun') press(since < react + wait);     // let go: soon (a perfect shove) or a bit later
+    if (s === 'wind' || s === 'lunge' || s === 'recoil') press(true);
+    else if (s === 'gwind' || s === 'glunge') press(false);  // he goes for a grab: let go
+    else if (s === 'stun') press(since < react + wait);     // let go: soon (a perfect shove) or a bit later (after a grab at nothing: a tap)
     else press(false);
   }
   (function loop() { think(); if (!window.__botStop) requestAnimationFrame(loop); })();
 };
+
+// the robot player for the three lessons on their own, run in the page on every frame: the race robot's ways (swim to the
+// bread's lane, pedal on the roofs and let go in the air, aim for where the ring will be), plus what the lessons have
+// further on. window.__botAim: how far off its jumps are (0: right on the ring)
+const LESSON_BOT = (id) => {
+  const D = window.DDD, R = D.debug.R, dive = D.games.find((g) => g.id === 'dive').test;
+  let held = false;
+  const press = (on) => { if (on !== held) { held = on; D.input(on ? 'keydown' : 'keyup'); } };
+  function think() {
+    if (D.game.overlay || D.game.mode !== 'play') return press(false);
+    if (id === 'swim') {
+      if (R.phase === 'ready') return press(!held);
+      if (R.phase !== 'swim') return press(false);
+      const d = R.duck, o = R.junk.find((q) => !q.passed && q.x > d.x - 60), want = o ? o.lane : 0;
+      press(d.y + d.vy * 0.12 > want + 6);
+    } else if (id === 'bike') {
+      if (R.phase === 'ready') return press(!held);
+      press(R.phase === 'ride' && !!R.bike.on);
+    } else {
+      if (R.phase === 'aim') {
+        // where the ring will be when he comes down: after the charge (up to the power it takes) and the flight
+        const ring = R.gold && Math.random() < 0.5 ? R.gold : R.ring, off = (window.__botAim || 0) * (Math.random() - 0.5);
+        let at = ring.x, want = 0.5;
+        for (let i = 0; i < 4; i++) {
+          const v = dive.solveV(at + off, R.wind);
+          want = (v - dive.VMIN) / (dive.VMAX - dive.VMIN);
+          at = ring.base + ring.amp * Math.sin((R.time + want / (R.pspeed * (1 - D.perks.get('steady'))) + dive.flightT(v)) * ring.spd + ring.ph);
+        }
+        R.botWant = want;
+        return press(true);
+      }
+      if (R.phase === 'charge') return press(!(R.pdir > 0 && R.power >= R.botWant));
+      press(false);
+    }
+  }
+  (function loop() { think(); if (!window.__botStop) requestAnimationFrame(loop); })();
+};
+// moments to photograph, the first time each comes (checked in the page every few frames)
+const MOMENTS = {
+  bike: { box: '(DDD.debug.SAVE.stats.boxes || 0) > (window.__n0.boxes || 0)', pigeon: '(DDD.debug.SAVE.stats.pigeons || 0) > (window.__n0.pigeons || 0)',
+    flat: "(() => { const R = DDD.debug.R, r = R.roofs.find((o) => o.i === R.at); return R.phase === 'ride' && !R.bike.on && r && r.ramp < 0; })()",
+    birds: "DDD.debug.R.roofs.some((r) => r.birds.some((o) => o.fly && o.t > 0) && Math.abs(r.x0 - DDD.debug.R.bike.x) < 600)",
+    crash: "DDD.debug.R.phase === 'crash' && DDD.debug.R.pt > 0.25" },
+  swim: {
+    stretch: "(() => { const c = DDD.debug.coach; return /CROSSING|JAM|AWAY|ALLEY|DEEP END/.test(c.say || '') && c.dur - c.sayT > 0.5; })()",
+    fish: "DDD.debug.R.junk.some((o) => o.parts.some((p) => p.name === 'fish') && Math.abs(o.x - DDD.debug.R.duck.x) < 320 && !o.passed)",
+    jelly: "DDD.debug.R.junk.some((o) => o.parts.some((p) => p.name === 'jelly') && Math.abs(o.x - DDD.debug.R.duck.x) < 300 && !o.passed)",
+    anchor: "DDD.debug.R.junk.some((o) => o.parts.some((p) => p.name === 'anchor') && o.x - DDD.debug.R.duck.x < 520 && !o.passed)",
+    splash: "DDD.debug.R.junk.some((o) => o.wet && o.x - DDD.debug.R.duck.x < 200 && !o.passed)",
+    vent: "DDD.debug.R.vents.some((v) => Math.abs(v.x - DDD.debug.R.duck.x) < 90)",
+    ring: '(DDD.debug.SAVE.stats.rings || 0) > (window.__n0.rings || 0)',
+    deep: "DDD.debug.R.made > 40 && DDD.debug.R.passed > 37 && DDD.debug.R.passed < 40" },
+  dive: {
+    hoop: "(() => { const R = DDD.debug.R; return R.hoop && R.phase === 'fly' && Math.abs(R.duck.x - R.hoop.x) < 90; })()",
+    through: '(DDD.debug.SAVE.stats.hoops || 0) > (window.__n0.hoops || 0)',
+    gull: "DDD.debug.R.gulls && DDD.debug.R.gulls.length > 0 && DDD.debug.R.phase === 'fly'",
+    squawk: '(DDD.debug.SAVE.stats.gulls || 0) > (window.__n0.gulls || 0)',
+    ball: "DDD.debug.R.ball && DDD.debug.R.phase === 'charge'",
+    boing: "DDD.debug.R.bounced && DDD.debug.R.phase === 'fly'",
+    trick: '(DDD.debug.SAVE.stats.tricks || 0) > (window.__n0.tricks || 0)',
+    gold: "DDD.debug.R.gold && DDD.debug.R.phase === 'charge'",
+    golddunk: '(DDD.debug.SAVE.stats.golds || 0) > (window.__n0.golds || 0)',
+  },
+};
+
+async function lessonRun(browser, id, w, h, n, secs) {
+  const { page, errors } = await open(browser, w, h, true);
+  await page.evaluate((g) => { window.__n0 = Object.assign({}, DDD.debug.SAVE.stats); DDD.debug.startRun(g); }, id);
+  await page.evaluate(LESSON_BOT, id);
+  const t0 = Date.now(), overs = [], seen = {}, moments = MOMENTS[id] || {};
+  for (;;) {
+    const st = await page.evaluate((m) => { const out = { ov: DDD.game.overlay, score: DDD.debug.R.score, phase: DDD.debug.R.phase, hit: [] };
+      for (const k in m) { try { if (eval(m[k])) out.hit.push(k); } catch (e) { out.hit.push('error ' + k + ': ' + e.message); } }
+      return out; }, moments);
+    for (const k of st.hit) {
+      if (k.startsWith('error')) { errors.push(k); continue; }
+      if (seen[k]) continue;
+      seen[k] = 1;
+      await page.evaluate(() => { window.__hold = true; });
+      await page.waitForTimeout(60);
+      await shot(page, `${id}${n}_${w}x${h}_${k}`);
+      await page.evaluate(() => window.__release());
+    }
+    if (st.ov === 'over') {
+      await page.waitForTimeout(1000);
+      await shot(page, `${id}${n}_${w}x${h}_over${overs.length}`);
+      overs.push({ score: st.score, news: await page.evaluate(() => DDD.debug.R.news.slice()) });
+      if (overs.length > 1) break;
+      await page.evaluate(() => DDD.debug.overlays.over.btns.find((b) => b.label === 'CONTINUE').on());
+      await page.waitForTimeout(3600);
+      const back = await page.evaluate(() => ({ ov: DDD.game.overlay, ph: DDD.debug.R.phase }));
+      if (back.ov) errors.push('no second go after the ad: ' + JSON.stringify(back));
+    }
+    if (Date.now() - t0 > secs * 1000) { overs.push({ score: st.score, news: ['still going after ' + secs + ' s'] }); break; }
+    await page.waitForTimeout(120);
+  }
+  const res = await page.evaluate((g) => { window.__botStop = true; const S = DDD.debug.SAVE.stats, n0 = window.__n0, out = {};
+    for (const k in S) if ((S[k] || 0) !== (n0[k] || 0) && !k.endsWith('_pts')) out[k] = (S[k] || 0) - (n0[k] || 0);
+    return out; }, id);
+  await page.close();
+  return { res, overs, seen: Object.keys(seen), errors };
+}
 
 async function shot(page, name) {
   if (!SHOTS) return;
@@ -152,8 +259,8 @@ async function wrestleRun(browser, w, h, n) {
   await page.evaluate(() => DDD.debug.setMode('train'));
   await page.waitForTimeout(700);
   await shot(page, `wtrain_${w}x${h}`);
-  await page.evaluate(() => { window.__botQuit = 3; DDD.debug.startRun('wrestle'); });
-  await page.evaluate(WRESTLE_BOT, PHOTO);
+  await page.evaluate((q) => { window.__botQuit = q; DDD.debug.startRun('wrestle'); }, QUIT);
+  await page.evaluate(WRESTLE_BOT, [PHOTO, REACT[0], REACT[1]]);
   const t0 = Date.now(), overs = [];
   for (;;) {
     const st = await page.evaluate(() => ({ photo: window.__photo, ov: DDD.game.overlay, demo: !!(DDD.ads && DDD.ads.demo), beaten: DDD.debug.R.beaten,
@@ -168,7 +275,7 @@ async function wrestleRun(browser, w, h, n) {
       overs.push({ beaten: st.beaten, score: st.score, news: await page.evaluate(() => DDD.debug.R.news.slice()) });
       if (overs.length > 1) break;
       // watch the ad for another go, then three more rivals
-      await page.evaluate(() => { window.__botQuit = DDD.debug.R.beaten + 3; DDD.debug.overlays.over.btns.find((b) => b.label === 'CONTINUE').on(); });
+      await page.evaluate((q) => { window.__botQuit = DDD.debug.R.beaten + q; DDD.debug.overlays.over.btns.find((b) => b.label === 'CONTINUE').on(); }, QUIT);
       await page.waitForTimeout(3600);
       const back = await page.evaluate(() => ({ ov: DDD.game.overlay, ph: DDD.debug.R.phase, line: DDD.debug.R.line }));
       if (back.ov || back.ph !== 'ready' && back.ph !== 'fight') errors.push('no second go after the ad: ' + JSON.stringify(back));
@@ -196,6 +303,16 @@ let BASE;
         const { res, errors } = await raceRun(browser, w, h, n);
         console.log(`race ${n + 1} at ${w}x${h}: ${res.won ? 'WON' : 'lost'} in ${res.clock}s (Robo ${res.robo.join(' + ')}), margin ${res.margin}, crashes ${res.crashes}, score ${res.score}, ending shown: ${res.told}`);
         console.log('  legs: ' + res.log.map((e) => `${e.leg}:${e.phase}@${e.clock}`).join('  ') + '  news: ' + res.news.join(' | '));
+        if (errors.length) { bad++; console.log('  ERRORS:\n  ' + errors.join('\n  ')); }
+      }
+    }
+    for (const id of ['bike', 'swim', 'dive']) {
+      if (what !== id && what !== 'all' && what !== 'lessons') continue;
+      for (let n = 0; n < RUNS; n++) {
+        const [w, h] = sizeOf(n);
+        const { res, overs, seen, errors } = await lessonRun(browser, id, w, h, n, +opt('secs', 120));
+        console.log(`${id} ${n + 1} at ${w}x${h}: ` + overs.map((o) => `score ${o.score} (${o.news.join(' | ') || 'no news'})`).join('; then ') +
+          `; stats ${JSON.stringify(res)}; moments seen: ${seen.join(', ') || '-'}`);
         if (errors.length) { bad++; console.log('  ERRORS:\n  ' + errors.join('\n  ')); }
       }
     }

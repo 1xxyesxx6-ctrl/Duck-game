@@ -16,10 +16,10 @@ then go to http://localhost:8000. Tap, click or press any key: every game uses o
 
 | Game | How it plays |
 | --- | --- |
-| DIVE | Hold to charge, leap off the rusty tower, flap twice at most, and dunk into the floating ring. |
-| SWIM | Hold to dive, let go to float up, and dodge the junk in the old pool. |
-| BIKE | Pedal over the rooftops, take the ramps at speed, flip, and land on your wheels. |
-| WRESTLE | When the masked rival rears up (!), hold to dig in. Let go while he is dizzy to shove him, and push him out of the ring. |
+| DIVE | Hold to charge, leap off the rusty tower, flap twice at most, and dunk into the floating ring. Further on: hoops to fly through (+2), gulls that knock you back, a beach ball to bounce off for a trick shot, and a gold ring that counts double. |
+| SWIM | Hold to dive, let go to float up, and dodge the junk in the old pool. Further on the pool comes in stretches, each in a new order every run: fish that swim at you, jellies that reach for you, anchors that drop as you come, and bubbles that push you up. Rings on the way score 2 more. |
+| BIKE | Pedal over the rooftops, take the ramps at speed, flip, and land on your wheels. Further on: roofs with no ramp, boxes that slow you down, and pigeons in the way. |
+| WRESTLE | When the masked rival rears up (!), hold to dig in. Let go while he is dizzy to shove him, and push him out of the ring. Each rival fights his own way: heavy slams, quick double charges, grabs (let go, or he throws you), fake charges and tricks. |
 | RACE | Race day: swim, bike and dive in one run against Robo-Duck's clock. The first win plays the ending. |
 
 Points level the duck up in each game (Robo-Duck is level 10 at everything). Bread buys hats, glasses, capes and duck
@@ -67,7 +67,8 @@ questions it answers.
 
 The first commit, `a65c1a5`, is the original game: a byte-for-byte copy of the "Duck Dunk Diving" artifact (26 files).
 The original artifact itself was never edited. Everything after that commit continues the game along its plan: the
-COMING SOON wrestling card, race day against Robo-Duck, gear that helps, daily goals and DAILY BREAD, and play stats.
+COMING SOON wrestling card, race day against Robo-Duck, gear that helps, daily goals and DAILY BREAD, play stats, and
+more to every game further on. Race day keeps the lessons as they were: none of the new obstacles come in a race.
 
 New files:
 
@@ -76,7 +77,9 @@ New files:
 - `src/perks.js`: what each item does. `src/daily.js`: DAILY BREAD and the daily goals. `src/track.js`: play stats,
   described in `ANALYTICS.md`.
 - `assets/more0.png`, `assets/more.js`: the new drawings (Robo-Duck racing, the finish flag, the laurel, the ring, the
-  masks), in a sheet of their own so the original sheets and `assets/manifest.js` stay byte-identical.
+  masks, the hoop, gulls, beach ball and gold ring, fish, jellies, anchors and vents, boxes and pigeons, and the
+  wrestling's "let go" sign), in a sheet of their own so the original sheets and `assets/manifest.js` stay
+  byte-identical.
 - `tools/`: the art kit and tests (below).
 
 Changes to original files:
@@ -89,9 +92,12 @@ Changes to original files:
   - Events the new files listen to (`D.on`), and the parts of the game they build on (`D.shell`).
   - The gear's bread bonus, and the shop saying what gear does.
   - A line on the game-over panel: the next game to open, today's goal, or how close the best score was.
-  - The PLAY STATS switch in SETTINGS, and two rows in STATS: days played and daily goals.
+  - The PLAY STATS switch in SETTINGS, and two rows in STATS: days played and daily goals. The STATS counters go in
+    two columns when there are more than 16 of them.
   - A key press on the home screen goes to an open panel instead of starting a run under it.
-- `src/games/dive.js`, `src/games/swim.js`, `src/games/bike.js`: a few lines each, where the gear changes the game.
+- `src/games/dive.js`, `src/games/swim.js`, `src/games/bike.js`: where the gear changes the game, and what comes
+  further on in each (see the table above). The first dives, swims and roofs play as before.
+- `src/games/race.js` marks race day, so the lessons leave their new obstacles out of it.
 
 ## Tools
 
@@ -100,10 +106,12 @@ Changes to original files:
 - `tools/art_kit.py` is the drawing kit the original art was made with, recovered from the original project.
   `python3 tools/check_art.py` draws the original sheets again in a temporary folder and checks that they match the
   ones in `assets/`.
-- `node tools/play_test.js [race|wrestle|all] [--runs N] [--size WxH] [--shots DIR]` plays the race and the wrestling in
-  a headless browser with robot players, in real time with uneven frame times, and fails on any error in the page.
-  Wrestling is also lost on purpose, continued through the ad, and lost again. Runs alternate between 1280x720 and a
-  390x844 phone. `--shots` saves screenshots. It needs Playwright.
+- `node tools/play_test.js [race|wrestle|bike|swim|dive|lessons|all] [--runs N] [--size WxH] [--shots DIR]` plays the
+  games in a headless browser with robot players, in real time with uneven frame times, and fails on any error in the
+  page. Wrestling is also lost on purpose, continued through the ad, and lost again (`--quit N`: after N ring-outs;
+  `--react MIN,MAX`: how slowly the robot reacts, in seconds). The lessons are played for up to `--secs S` each.
+  Runs alternate between 1280x720 and a 390x844 phone. `--shots` saves screenshots, including the first time each new
+  obstacle comes. It needs Playwright.
 - `node tools/meta_test.js [--sdk PATH]` checks the daily goals and DAILY BREAD, with the clock moved on by days. It
   checks each item's effect in its game, and every play stats event, including that PLAY STATS off sends nothing. With
   `--sdk` (ByteBrew's `dist/ByteBrewSDK.js` from the npm package `bytebrew-web-sdk@1.0.1`), it also runs ByteBrew's real

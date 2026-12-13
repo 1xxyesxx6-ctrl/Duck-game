@@ -315,7 +315,8 @@
       S.rows = [['RUNS', 'runs'], ['BREAD FOUND', 'bread'], ['DAYS PLAYED', 'days'], ['DAILY GOALS', 'goals']];
       GAMES.forEach((g) => { for (const id in g.stats) S.rows.push([g.stats[id], id]); });
       const y0 = D.tall ? S.lv.y0 + n * step + 24 : P.top + 200;
-      S.ct = { x0: D.tall ? P.left + 60 : S.cx + 60, x1: P.right - 60, y0: y0, step: Math.min(D.tall ? 110 : 82, (end - y0) / S.rows.length) };
+      const per = S.rows.length > 16 ? Math.ceil(S.rows.length / 2) : S.rows.length;   // a long list goes in two columns
+      S.ct = { x0: D.tall ? P.left + 60 : S.cx + 60, x1: P.right - 60, y0: y0, per: per, step: Math.min(D.tall ? 110 : 82, (end - y0) / per) };
       S.btns = [Btn({ x: S.cx, y: P.bottom - 94, w: 440, h: 112, color: 'orange', icon: 'check', label: 'OK', size: 42, on: () => setMode('train') })];
     },
     draw() {
@@ -330,10 +331,13 @@
           bar(bx + w / 2, y, w, L.step * 0.56, g.soon ? 0 : (l - 1 + toNext(g.id)) / (ROBO - 1),
             g.name + (g.soon ? ': SOON' : ' LV ' + l + (l >= ROBO ? ' - ROBO BEATEN!' : '')));
         });
-        const size = Math.min(38, C.step * 0.58);
+        const size = Math.min(38, C.step * 0.58), cw = stats.rows.length > C.per ? (C.x1 - C.x0 - 60) / 2 : C.x1 - C.x0;
+        // every name at one size: the size the longest one fits at, next to its number
+        const lab = Math.min.apply(null, stats.rows.map((r) => fit(r[0], size, cw - D.textW(String(num(r[1])), size) - 40)));
         stats.rows.forEach((r, i) => {
-          const y = C.y0 + (i + 0.5) * C.step, v = D.text(num(r[1]), C.x1, y, size, '#ffd640', 'right');
-          D.text(r[0], C.x0, y, fit(r[0], size, C.x1 - C.x0 - v - 40), '#ffffff', 'left');
+          const k = Math.floor(i / C.per), x0 = C.x0 + k * (cw + 60), y = C.y0 + (i - k * C.per + 0.5) * C.step;
+          D.text(num(r[1]), x0 + cw, y, size, '#ffd640', 'right');
+          D.text(r[0], x0, y, lab, '#ffffff', 'left');
         });
       });
     },

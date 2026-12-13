@@ -33,6 +33,7 @@ const S = { leg: 0, phase: 'count', t: 0, clock: 0, legT: 0, robo: ROBO, cur: nu
 
   function start() {
     const k = lerp(1, SHARP, clamp(num('race_wins') / 4, 0, 1));
+    R.race = true;                          // the lessons' games leave out what they have further on (boxes, gulls, fish ...)
     Object.assign(S, { phase: 'count', t: 0, clock: 0, legT: 0, robo: ROBO.map((t) => t * k * (1 + D.perks.get('robo'))), won: false, margin: 0, splash: false, ended: false,
       intro: SAVE.told.race ? 0 : INTRO, note: '', ahead: false });
     begin(0);
