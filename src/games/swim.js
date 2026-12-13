@@ -55,10 +55,10 @@
   const partY = (o, p) => p.y + (p.sway ? Math.sin(D.t * 1.7 + o.ph) * p.sway : 0);
   // the gap between the duck (a circle for his body, one for his head) and a thing; below 0 they touch
   function gapTo(o) {
-    const c = Math.cos(duck.rot), s = Math.sin(duck.rot);
+    const c = Math.cos(duck.rot), s = Math.sin(duck.rot), k = 1 - D.perks.get('slim');   // a swim cap makes him slimmer
     let g = 999;
     for (const p of o.parts) {
-      for (const [x, y, r] of [[duck.x, duck.y, 32], [duck.x + 44 * c + 26 * s, duck.y + 26 * c - 44 * s, 24]]) {
+      for (const [x, y, r] of [[duck.x, duck.y, 32 * k], [duck.x + 44 * c + 26 * s, duck.y + 26 * c - 44 * s, 24 * k]]) {
         g = Math.min(g, Math.hypot(Math.max(0, Math.abs(x - o.x) - p.hw), Math.max(0, Math.abs(y - partY(o, p)) - p.hh)) - p.r - r);
       }
     }
@@ -111,7 +111,11 @@
       }
       if (o.passed) continue;
       if (Math.abs(o.x - duck.x) < 200) o.near = Math.min(o.near, gapTo(o));
-      if (o.near <= 0) return bonk();
+      if (o.near <= 0) {
+        if (!D.perks.save('snorkel', duck.x, duck.y)) return bonk();
+        o.passed = true; R.passed++;                       // the snorkel took that one: no points for it
+        continue;
+      }
       if (duck.x > o.x + 130) pass(o);
     }
   }

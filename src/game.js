@@ -13,7 +13,7 @@
 
   // ---------------------------------------------------------------- save data
   // own: ids of bought or earned items, wear: the item per slot, stats: counters, told: games whose first lesson is done
-  const SAVE = { v: 2, bread: 0, own: [], wear: {}, stats: {}, told: {}, intro: false, sfx: true, music: true, vib: true };
+  const SAVE = { v: 2, bread: 0, own: [], wear: {}, stats: {}, told: {}, intro: false, sfx: true, music: true, vib: true, share: true };
   const item = (id) => D.ITEMS.find((it) => it.id === id);
   const owned = (it) => (!it.price && !it.need) || SAVE.own.indexOf(it.id) >= 0;
   // saves from when diving was the only game: one best score, and the glasses were hats
@@ -64,9 +64,13 @@
     toast: null, sessionRuns: 0, dt: 0, started: false });
   const R = {};                                         // the run: score, bread, time ... plus whatever the game puts in
   const after = (sec, fn) => G.timers.push({ t: sec, fn: fn });
+  // other files listen in (daily goals, play stats) with D.on('<name>', fn). A listener's error never stops the game
+  const hooks = {};
+  D.on = (name, fn) => { (hooks[name] = hooks[name] || []).push(fn); };
+  const emit = (D.emit = (name, data) => { (hooks[name] || []).forEach((fn) => { try { fn(data); } catch (e) { console.error(e); } }); });
   const toast = (msg) => { G.toast = { text: msg, t: 0 }; };
   function addBread(n) { SAVE.bread += n; R.bread += n; stat('bread', n); save(); }
-  function learned() { SAVE.told[game.id] = true; save(); }
+  function learned() { if (!SAVE.told[game.id]) emit('lesson', game.id); SAVE.told[game.id] = true; save(); }
 
   // ---------------------------------------------------------------- the old coach on his bucket by the pool
   const coach = { x: -106, y: W.DECK + 54 + W.footOf('old_sit') - 4, say: null, sayT: 0, dur: 1, wait: 0, pose: 'old_sit' };
@@ -241,6 +245,7 @@
       const ty = home.ty - (1 - eob(k)) * 520;
       D.spr('title', home.tx, ty + Math.sin(D.t * 1.3) * 4, home.tsc, home.tsc, Math.sin(D.t * 0.9) * 0.012);
       home.btns.forEach((b, i) => {
+        if (!b.egg) return drawBtn(b);
         const ki = clamp((t - 0.15 - i * 0.09) / 0.35, 0, 1);
         if (ki > 0) drawEgg(b, ki < 1 ? 0.3 + 0.7 * eob(ki) : 1);
       });
@@ -307,7 +312,7 @@
       // phones: levels on top, counters below; wide screens: side by side
       const step = Math.min(112, (D.tall ? 520 : end - P.top - 290) / n);
       S.lv = { x0: P.left + 60, x1: D.tall ? P.right - 60 : S.cx - 30, y0: P.top + 296, step: step };
-      S.rows = [['RUNS', 'runs'], ['BREAD FOUND', 'bread']];
+      S.rows = [['RUNS', 'runs'], ['BREAD FOUND', 'bread'], ['DAYS PLAYED', 'days'], ['DAILY GOALS', 'goals']];
       GAMES.forEach((g) => { for (const id in g.stats) S.rows.push([g.stats[id], id]); });
       const y0 = D.tall ? S.lv.y0 + n * step + 24 : P.top + 200;
       S.ct = { x0: D.tall ? P.left + 60 : S.cx + 60, x1: P.right - 60, y0: y0, step: Math.min(D.tall ? 110 : 82, (end - y0) / S.rows.length) };
@@ -352,6 +357,7 @@
   };
   function setView(v) { if (W.view !== v || W.cam.x) W.layout(v); }
   function startRun(id) {                               // no id: the same game again
+    const again = !!game && (!id || id === game.id);
     game = GAMES.find((g) => g.id === id) || game || GAMES[0];
     for (const k in R) delete R[k];
     Object.assign(R, { score: 0, bread: 0, time: 0, banked: 0, gift: 0, news: [], continued: false, doubled: false, shut: GAMES.filter((g) => !isOpen(g)) });
@@ -363,6 +369,7 @@
     AD.gameplayStart();
     AU.play('quack');
     coach.say = null;
+    emit('run', { game: game.id, again: again });
     if (SAVE.told[game.id]) say(pick(['AGAIN! FROM THE TOP!', 'SHOW ME, KID.', 'THE TRIATHLON WON\'T WAIT!']), 'old_talk', 1.6);
   }
   // write the run into the stats. A continued run ends twice, so only what is new counts
@@ -379,6 +386,10 @@
     for (let l = was + 1; l <= level(id); l++) R.gift += 10 * l;
     if (R.gift) { SAVE.bread += R.gift; R.news.push('LEVEL UP!'); }
     if (best) R.news.push('NEW BEST!');
+    const extra = Math.round((R.bread - (R.bonused || 0)) * D.perks.get('bread'));    // bread gear: a share on top of what the run found
+    if (extra > 0) { SAVE.bread += extra; R.bread += extra; R.news.push('GEAR BONUS +' + extra); }
+    R.bonused = R.bread;
+    emit('bank', { game: id, how: R.phase === 'over' ? 'over' : 'quit', best: best, was: was, extra: extra });
     save();
   }
   function gameOver() {
@@ -395,10 +406,11 @@
       o.pw = Math.min(D.W - 60, 760);
       const showC = !R.continued, showD = R.bread > 0 && !R.doubled;
       const rows = (showC ? 1 : 0) + (showD ? 1 : 0) + 1;
-      o.ph = 556 + rows * 132;
+      o.tip = D.overTip ? D.overTip(game) : '';
+      o.ph = 556 + rows * 132 + (o.tip ? 60 : 0);
       o.cx = D.W / 2; o.cy = D.H / 2 + 16; o.u = uiScale(o.pw, o.ph);
       const bw = o.pw - 110, hw = (bw - 24) / 2;
-      let y = o.cy - o.ph / 2 + 556;
+      let y = o.cy - o.ph / 2 + 556 + (o.tip ? 60 : 0);
       o.btns = [];
       if (showC) { o.btns.push(Btn({ x: o.cx, y: y, w: bw, h: 116, color: 'green', icon: 'tv', label: 'CONTINUE', size: 44, on: doContinue })); y += 132; }
       if (showD) { o.btns.push(Btn({ x: o.cx, y: y, w: bw, h: 116, color: 'green', icon: 'tv', label: 'x2 BREAD', size: 44, on: doDouble })); y += 132; }
@@ -418,6 +430,7 @@
       D.spr('bread', o.cx + q - bw / 2 - 12, top + 382, 0.62);
       D.text(bt, o.cx + q + 30, top + 384, 46, '#ffffff');
       bar(o.cx, top + 458, o.pw - 130, 46, toNext(id), game.name + ' LV ' + level(id) + (R.gift ? '  +' + R.gift + ' BREAD' : ''));
+      if (o.tip) D.text(o.tip, o.cx, top + 530, fit(o.tip, 34, o.pw - 110), '#9fd8ff');
       o.btns.forEach(drawBtn);
       const k = clamp((G.ovT - 0.25) / 0.3, 0, 1);
       if (R.news.length && k > 0) {
@@ -431,10 +444,12 @@
   function leaveOver(fn) {
     const go = () => { G.overlay = null; fn(); };
     // midgame ad at this natural break, but not on the first couple of runs
-    if (G.sessionRuns >= 2) AD.midgame(go); else go();
+    const was = AD.lastMid;
+    if (G.sessionRuns >= 2) AD.midgame((ok) => { if (AD.lastMid !== was) emit('ad', { kind: 'break', ok: ok }); go(); }); else go();
   }
   function doContinue() {
     AD.rewarded((ok) => {
+      emit('ad', { kind: 'continue', ok: ok });
       if (!ok) return toast('NO AD RIGHT NOW - TRY AGAIN');
       R.continued = true;
       G.overlay = null;
@@ -445,6 +460,7 @@
   }
   function doDouble() {
     AD.rewarded((ok) => {
+      emit('ad', { kind: 'double', ok: ok });
       if (!ok) return toast('NO AD RIGHT NOW - TRY AGAIN');
       SAVE.bread += R.bread; save();
       R.doubled = true;
@@ -546,23 +562,36 @@
         const fy = S.prevY + W.footOf('stand') * S.prevSc;
         D.nine('card', S.prevX - 120 * S.prevSc, fy - 10 * S.prevSc, 240 * S.prevSc, 24 * S.prevSc, 0.4);
         W.drawDuckUI(S.prevX, S.prevY, D.t % 3 < 0.12 ? 'blink' : 'stand', S.prevSc, SAVE.wear);
+        if (!D.tall) D.perks.worn().forEach((id, i) => {    // what his gear does, under him (phones: in the toast when it goes on)
+          const t = D.PERKS[id].text;
+          D.text(t, S.prevX, fy + 64 + i * 46, fit(t, 30, S.pw * 0.3 - 20), '#9fd8ff');
+        });
       });
     },
   };
   function pickItem(it) {
     const card = shop.btns.find((b) => b.item && b.item.id === it.id);
+    const pk = D.PERKS[it.id];
     if (!owned(it)) {
+      const why = it.need ? 'need' : SAVE.bread < it.price ? 'bread' : '';
+      if (why) emit('shop', { item: it.id, buy: false, ok: false, why: why, price: it.price || 0 });
       if (it.need) return refuse(card, 'REACH ' + it.need.n + ' ' + it.need.text + ' TO EARN IT');
       if (SAVE.bread < it.price) return refuse(card, 'NEED ' + (it.price - SAVE.bread) + ' MORE BREAD');
       SAVE.bread -= it.price; SAVE.own.push(it.id);
-      AU.play('buy'); toast('NEW: ' + it.name + '!');
+      AU.play('buy'); toast(pk ? it.name + ': ' + pk.text : 'NEW: ' + it.name + '!');
       W.sparkles(W.DUCKX, W.GROUND + 120, 10);
-    } else AU.play('pop');
+      emit('shop', { item: it.id, buy: true, ok: true, price: it.price });
+    } else {
+      AU.play('pop');
+      if (pk && SAVE.wear[it.slot] !== it.id) toast(it.name + ': ' + pk.text);
+      if (SAVE.wear[it.slot] !== it.id) emit('shop', { item: it.id, buy: false, ok: true, price: 0 });
+    }
     SAVE.wear[it.slot] = it.id;
     save();
   }
   function freeBread() {
     AD.rewarded((ok) => {
+      emit('ad', { kind: 'bread', ok: ok });
       if (!ok) return toast('NO AD RIGHT NOW - TRY AGAIN');
       SAVE.bread += 30; save(); AU.play('buy'); toast('+30 BREAD!');
     });
@@ -584,21 +613,23 @@
       D.text(it.price, c.x + 16, py, ts, SAVE.bread >= it.price ? '#ffd640' : '#ff9a8a');
     }
     if (on) D.spr('ic_check', c.x + c.w / 2 - 30 * c.u, c.y + 30 * c.u, 0.6 * c.u);
+    const pk = D.PERKS[it.id];                          // gear that helps: the game it helps in (or bread) in the other corner
+    if (pk) D.spr(pk.icon, c.x - c.w / 2 + 34 * c.u, c.y + 34 * c.u, (pk.icon === 'bread' ? 0.4 : 0.5) * c.u);
   }
 
   // ================================================================ SETTINGS
   const sett = {
     layout() {
       const S = sett;
-      S.pw = Math.min(D.W - 50, 880); S.ph = Math.min(D.H - 70, 960); S.cx = D.W / 2; S.cy = D.H / 2; S.u = uiScale(S.pw, S.ph);
+      S.pw = Math.min(D.W - 50, 880); S.ph = Math.min(D.H - 70, 1000); S.cx = D.W / 2; S.cy = D.H / 2; S.u = uiScale(S.pw, S.ph);
       const top = S.cy - S.ph / 2;
-      const step = Math.min(124, (S.ph - 560) / 3 + 10);
-      S.rows = [['SOUND', 'sound', 'sfx'], ['MUSIC', 'music', 'music'], ['VIBRATE', 'vibe', 'vib']]
+      const step = Math.min(124, (S.ph - 560) / 3);
+      S.rows = [['SOUND', 'sound', 'sfx'], ['MUSIC', 'music', 'music'], ['VIBRATE', 'vibe', 'vib'], ['PLAY STATS', 'star', 'share']]
         .map((r, i) => ({ label: r[0], icon: r[1], key: r[2], y: top + 210 + i * step }));
       S.btns = S.rows.map((r) => Btn({ x: S.cx + S.pw / 2 - 160, y: r.y, w: 210, h: 104, size: 40, on: () => toggle(r.key) }));
-      const bw = Math.min(520, S.pw - 120);
-      S.btns.push(Btn({ x: S.cx, y: top + S.ph - 376, w: bw, h: 112, color: 'blue', label: 'HOW TO PLAY', size: 40, on: () => openOverlay('howto') }));
-      S.btns.push(Btn({ x: S.cx, y: top + S.ph - 240, w: bw, h: 112, color: 'blue', label: 'STORY', size: 40, on: () => playStory(() => setMode('home')) }));
+      const bw = (Math.min(760, S.pw - 100) - 24) / 2, bs = Math.min(40, fit('HOW TO PLAY', 40, bw - 50));
+      S.btns.push(Btn({ x: S.cx - bw / 2 - 12, y: top + S.ph - 240, w: bw, h: 112, color: 'blue', label: 'HOW TO PLAY', size: bs, on: () => openOverlay('howto') }));
+      S.btns.push(Btn({ x: S.cx + bw / 2 + 12, y: top + S.ph - 240, w: bw, h: 112, color: 'blue', label: 'STORY', size: bs, on: () => playStory(() => setMode('home')) }));
       S.btns.push(Btn({ x: S.cx, y: top + S.ph - 104, w: Math.min(420, S.pw - 160), h: 112, color: 'orange', icon: 'home', label: 'BACK', size: 42, on: () => setMode('home') }));
     },
     draw() {
@@ -610,7 +641,8 @@
       const left = S.cx - S.pw / 2;
       S.rows.forEach((r, i) => {
         D.spr('ic_' + r.icon, left + 96, r.y, 0.95);
-        D.text(r.label, left + 156, r.y, 50, '#ffffff', 'left');
+        D.text(r.label, left + 156, r.y, fit(r.label, 50, S.pw - 450), '#ffffff', 'left');
+        if (r.key === 'share') D.text('NO NAMES. HELPS MAKE THE GAME BETTER', S.cx, r.y + 78, fit('NO NAMES. HELPS MAKE THE GAME BETTER', 28, S.pw - 120), '#d6d0e2');
         const b = S.btns[i];
         b.color = SAVE[r.key] ? 'green' : 'grey';
         b.label = SAVE[r.key] ? 'ON' : 'OFF';
@@ -624,6 +656,7 @@
     AU.sfxOn = SAVE.sfx; AU.musicOn = SAVE.music; AU.apply();
     save();
     if (key === 'vib') vibrate(40);
+    emit('setting', { key: key, on: SAVE[key] });
   }
 
   // ================================================================ modes, input, loop
@@ -635,11 +668,13 @@
     setView(W.TOWER);
     home.btns.forEach((b) => { b.wob = 0; b.state = 'normal'; });
     PAGES[m].layout();
+    emit('mode', m);
   }
-  function openOverlay(name) { G.overlay = name; G.ovT = 0; OVERLAYS[name].layout(); }
+  function openOverlay(name) { G.overlay = name; G.ovT = 0; OVERLAYS[name].layout(); emit('overlay', name); }
   function toHome() { AD.gameplayStop(); setMode('home'); }
   // the intro comic (src/story.js): plays before the first run, and again from Settings
   function playStory(then) {
+    emit('story', { first: !SAVE.intro });
     G.mode = 'story'; G.modeT = 0; G.overlay = null;
     D.story.start(() => { SAVE.intro = true; save(); then(); });
   }
@@ -682,10 +717,11 @@
       if (playing) game.up();
     } else if (type === 'keydown') {
       if (playing) game.down();
-      else if (G.mode === 'home') click(home.btns[0]);
+      else if (G.mode === 'home' && !G.overlay) click(home.btns[0]);
       else if (G.mode === 'train') startRun();
       else if (G.overlay === 'over') click(over.btns[over.btns.length - 2]);
       else if (G.overlay === 'pause') closePause();
+      else if (G.overlay && OVERLAYS[G.overlay].onKey) OVERLAYS[G.overlay].onKey();
     } else if (type === 'keyup') {
       if (playing) game.up();
     } else if (type === 'escape') {
@@ -777,6 +813,10 @@
   // what a mini game gets to work with
   D.kit = { R: R, SAVE: SAVE, TAU: TAU, clamp: clamp, lerp: lerp, rand: rand, pick: pick, addBread: addBread, stat: stat, record: record,
     say: say, learned: learned, hint: hint, vibrate: vibrate, gameOver: gameOver };
+  // what the daily goals and play stats build on
+  D.shell = { G: G, R: R, SAVE: SAVE, PAGES: PAGES, OVERLAYS: OVERLAYS, Btn: Btn, drawBtn: drawBtn, panel: panel, popIn: popIn, uiScale: uiScale,
+    fit: fit, bar: bar, cardBox: cardBox, toast: toast, after: after, save: save, num: num, stat: stat, level: level, toNext: toNext,
+    isOpen: isOpen, lessons: lessons, owned: owned, openOverlay: openOverlay, setMode: setMode, game: () => game, ROBO: ROBO };
 
   // ---------------------------------------------------------------- boot
   D.onResize = function () {
@@ -798,6 +838,7 @@
     AD.loadingStop();
     loadSave();
     G.started = true;
+    emit('boot');
     setMode('home');
     const ld = document.getElementById('loader');
     if (ld) { ld.classList.add('done'); setTimeout(() => ld.remove(), 450); }

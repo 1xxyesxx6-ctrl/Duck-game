@@ -21,6 +21,7 @@
   // early dives get a wider (invisible) dunk zone so new players land a few
   const assist = () => clamp(1 - R.score / 14, 0, 1);
   const PSPEED0 = 0.7;
+  const FLAPS = () => 2 + D.perks.get('flaps');          // a propeller hat gives one more
 
   // ---------------------------------------------------------------- the dive
   const ring = { base: 620, amp: 0, spd: 1, ph: 0, sc: 1, x: 620, pop: 1, bounce: 0 };
@@ -38,11 +39,11 @@
     R.phase = 'respawn'; R.pt = 0;
   }
   function placeDuck() {
-    Object.assign(duck, { x: W.DUCKX, y: L0.y, vx: 0, vy: 0, rot: 0, vis: true, flaps: 2, rim: false, wall: false, flapT: 0, pose: 'happy' });
+    Object.assign(duck, { x: W.DUCKX, y: L0.y, vx: 0, vy: 0, rot: 0, vis: true, flaps: FLAPS(), rim: false, wall: false, flapT: 0, pose: 'happy' });
   }
   function newRing(first) {
     const s = R.score;
-    ring.sc = lerp(1.0, 0.62, clamp(s / 28, 0, 1));
+    ring.sc = lerp(1.0, 0.62, clamp(s / 28, 0, 1)) * (1 + D.perks.get('zone'));       // a cape makes it bigger
     ring.amp = s < 4 ? 0 : Math.min(160, 30 + (s - 4) * 11);
     ring.spd = 0.9 + Math.min(s, 30) * 0.035;
     const lo = 300 + ring.amp, hi = 960 - ring.amp;
@@ -81,7 +82,7 @@
     AU.chargeStop();
     const v = lerp(VMIN, VMAX, R.power);
     duck.vx = v * Math.cos(ANG); duck.vy = v * Math.sin(ANG);
-    Object.assign(duck, { flaps: 2, rim: false, flapT: 0 });
+    Object.assign(duck, { flaps: FLAPS(), rim: false, flapT: 0 });
     R.phase = 'fly'; R.pt = 0;
     AU.play('whoosh'); AU.play('quack');
     for (let i = 0; i < 4; i++) W.part({ name: 'poof', x: duck.x - 20, y: W.GROUND + 6, vx: -80 - Math.random() * 120, vy: 40 + Math.random() * 60, g: 0, drag: 3, life: 0.45, sc: 0.6 });
@@ -135,7 +136,7 @@
   function land() {
     const dx = duck.x - ring.x, a = assist();
     const zone = (66 + 12) * ring.sc, outer = (112 + 16) * ring.sc * (1 + 0.25 * a);
-    if (Math.abs(dx) <= zone * (1 + 0.45 * a)) return dunk(Math.abs(dx) <= zone * 0.36, duck.rim);
+    if (Math.abs(dx) <= zone * (1 + 0.45 * a)) return dunk(Math.abs(dx) <= zone * 0.36 * (1 + D.perks.get('perfect')), duck.rim);
     if (Math.abs(dx) <= outer && !duck.rim) {         // bonk off the rim: 50/50 in or out
       duck.rim = true;
       duck.y = WATER + 2;
@@ -205,7 +206,7 @@
         duck.pose = D.t % 2.6 < 0.12 ? 'blink' : 'stand';
         break;
       case 'charge':
-        R.power += R.pdir * dt * R.pspeed;
+        R.power += R.pdir * dt * R.pspeed * (1 - D.perks.get('steady'));
         if (R.power >= 1) { R.power = 1; R.pdir = -1; } else if (R.power <= 0) { R.power = 0; R.pdir = 1; }
         duck.pose = 'crouch';
         AU.chargeSet(R.power);
@@ -257,7 +258,10 @@
   }
   // y0: the score's line, half: half its width
   function hud(y0, half) {
-    for (let i = 0; i < 2; i++) D.spr('feather', D.W / 2 + (i ? half + 54 : -half - 54), y0, 0.95, 0.95, i ? 0.4 : -0.4, i < duck.flaps ? 1 : 0.25);   // flaps left: the score's wings
+    for (let i = 0, n = FLAPS(); i < n; i++) {           // flaps left: the score's wings (a third one further out on the left)
+      const side = i % 2 ? 1 : -1;
+      D.spr('feather', D.W / 2 + side * (half + 54 + 56 * Math.floor(i / 2)), y0, 0.95, 0.95, 0.4 * side, i < duck.flaps ? 1 : 0.25);
+    }
     if (R.wind) {
       const n = 1 + Math.min(2, Math.floor(Math.abs(R.wind) / 90));
       const arrows = (R.wind > 0 ? '>' : '<').repeat(n);

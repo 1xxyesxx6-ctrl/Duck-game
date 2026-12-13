@@ -73,7 +73,7 @@
   }
   function ride(h) {
     const b = bike, s = seat(b.on, b.mid), keep = Math.max(0, 1 - 12 * h);
-    b.v += clamp((held ? pace(R.at) : SLOW) - b.v, -ROLL * h, PUSH * h);
+    b.v += clamp((held ? pace(R.at) : SLOW) - b.v, -ROLL * h, PUSH * (1 + D.perks.get('push')) * h);   // a rocket pushes harder
     b.roll += b.v / WHEEL * h;
     b.tilt *= keep; b.lift *= keep;
     const x = b.mid + b.v * Math.cos(s.a) * h;
@@ -106,8 +106,12 @@
     if (b.y < -330) fall(false);
   }
   function land(r, mx, my) {
-    const b = bike, s = seat(r, mx), turns = Math.round((b.rot - s.a) / TAU), off = b.rot - s.a - turns * TAU;
-    if (Math.abs(off) > SAFE) return wipe(r);
+    const b = bike, s = seat(r, mx);
+    let turns = Math.round((b.rot - s.a) / TAU), off = b.rot - s.a - turns * TAU;
+    if (Math.abs(off) > SAFE) {
+      if (!D.perks.save('helmet', b.x, b.y)) return wipe(r);
+      b.rot -= off; off = 0; turns = 0;                    // the helmet took the knock: he comes down level, and no flip counts
+    }
     const hit = b.vx * Math.sin(s.a) - b.vy * Math.cos(s.a);
     b.v = Math.max(SLOW, b.vx * Math.cos(s.a) + b.vy * Math.sin(s.a)) * (1 - 0.5 * clamp((Math.abs(off) - 0.35) / 0.6, 0, 1));
     Object.assign(b, { on: r, mid: mx, tilt: off, dip: clamp(hit / 60, 0, 10) });

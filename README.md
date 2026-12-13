@@ -25,26 +25,73 @@ then go to http://localhost:8000. Tap, click or press any key: every game uses o
 Points level the duck up in each game (Robo-Duck is level 10 at everything). Bread buys hats, glasses, capes and duck
 colours. Some things can only be won: the LAUREL for beating Robo-Duck, the red MASK for 25 ring-outs.
 
+## Coming back each day
+
+- **DAILY BREAD.** A gift the first time the game is opened each day. It grows over seven steps (20, 30, 40, 50, 60, 80
+  and 120 bread), then starts again. A missed day never takes a step back. A tap on x2 doubles it with an ad.
+- **Daily goals.** Three a day, such as DUNK 6 TIMES, 3 CLOSE CALLS or SCORE 7 IN SWIM. They come from the games that
+  are open and are sized to the level there. Each pays 20 to 40 bread, and all three pay 50 more. New goals come at
+  midnight. The DAILY button on the home screen counts them. The game-over panel shows the next goal for that game, or
+  how close the run came to the best score.
+
+## Gear that helps
+
+Worn items now change how the duck plays. A shop card shows, in its corner, the game its item helps in.
+
+| Item | What it does |
+| --- | --- |
+| PROPELLER | One more flap in DIVE |
+| HEADBAND | A slower power bar in DIVE |
+| CAPE | A bigger ring in DIVE |
+| MEDAL | Easier perfect dunks in DIVE |
+| SWIM CAP | A slimmer duck in SWIM |
+| SNORKEL | Takes one bonk a run in SWIM |
+| HELMET | Saves one bad landing a run in BIKE |
+| ROCKET | Faster pedals in BIKE |
+| MASK | Rivals stay dizzy longer in WRESTLE |
+| LAUREL | A slower Robo-Duck in RACE |
+| PARTY, SHADES, BOW TIE | 10% more bread from runs |
+| PIRATE | 20% more bread from runs |
+| CROWN | 30% more bread from runs |
+
+Duck colours stay just for looks.
+
+## Play stats
+
+`src/track.js` records how people play: which games they pick, how long they play, where they stop, what they buy,
+which ads they choose and how often they come back. Nothing is sent anywhere until ByteBrew's keys are added. Players
+can turn it off in SETTINGS > PLAY STATS. [ANALYTICS.md](ANALYTICS.md) lists every event, how to turn it on, and the
+questions it answers.
+
 ## The original and what was added
 
 The first commit, `a65c1a5`, is the original game: a byte-for-byte copy of the "Duck Dunk Diving" artifact (26 files).
 The original artifact itself was never edited. Everything after that commit continues the game along its plan: the
-COMING SOON wrestling card, and race day against Robo-Duck.
+COMING SOON wrestling card, race day against Robo-Duck, gear that helps, daily goals and DAILY BREAD, and play stats.
 
 New files:
 
 - `src/games/race.js`: race day. `src/ending.js`: the five-panel comic after the first win.
 - `src/games/wrestle.js`: wrestling, lesson four.
+- `src/perks.js`: what each item does. `src/daily.js`: DAILY BREAD and the daily goals. `src/track.js`: play stats,
+  described in `ANALYTICS.md`.
 - `assets/more0.png`, `assets/more.js`: the new drawings (Robo-Duck racing, the finish flag, the laurel, the ring, the
   masks), in a sheet of their own so the original sheets and `assets/manifest.js` stay byte-identical.
 - `tools/`: the art kit and tests (below).
 
-Changes to original files, all small:
+Changes to original files:
 
-- `index.html`: four script tags for the new files, and the page description.
+- `index.html`: script tags for the new files, and the page description.
 - `src/items.js`: two rows, the LAUREL hat and the MASK.
-- `src/game.js`: one line. The how-to title now shrinks to fit its panel, because "HOW TO WRESTLE" is wider than the
-  panel at the fixed size the original used for four-letter names.
+- `src/game.js`:
+  - The how-to title now shrinks to fit its panel, because "HOW TO WRESTLE" is wider than the panel at the fixed size
+    the original used for four-letter names.
+  - Events the new files listen to (`D.on`), and the parts of the game they build on (`D.shell`).
+  - The gear's bread bonus, and the shop saying what gear does.
+  - A line on the game-over panel: the next game to open, today's goal, or how close the best score was.
+  - The PLAY STATS switch in SETTINGS, and two rows in STATS: days played and daily goals.
+  - A key press on the home screen goes to an open panel instead of starting a run under it.
+- `src/games/dive.js`, `src/games/swim.js`, `src/games/bike.js`: a few lines each, where the gear changes the game.
 
 ## Tools
 
@@ -57,15 +104,18 @@ Changes to original files, all small:
   a headless browser with robot players, in real time with uneven frame times, and fails on any error in the page.
   Wrestling is also lost on purpose, continued through the ad, and lost again. Runs alternate between 1280x720 and a
   390x844 phone. `--shots` saves screenshots. It needs Playwright.
+- `node tools/meta_test.js [--sdk PATH]` checks the daily goals and DAILY BREAD, with the clock moved on by days. It
+  checks each item's effect in its game, and every play stats event, including that PLAY STATS off sends nothing. With
+  `--sdk` (ByteBrew's `dist/ByteBrewSDK.js` from the npm package `bytebrew-web-sdk@1.0.1`), it also runs ByteBrew's real
+  script against a stand-in for its server. It needs Playwright.
 
 ## Ads
 
-The CrazyGames SDK v3 is loaded by `index.html`. Rewarded ads only play when the player taps CONTINUE, x2 BREAD or
-+30 BREAD. Midgame ads only play between runs. Without the SDK (for example when testing locally), the game shows short
+The CrazyGames SDK v3 is loaded by `index.html`. Rewarded ads only play when the player taps CONTINUE, x2 BREAD,
++30 BREAD, or x2 on DAILY BREAD. Midgame ads only play between runs. Without the SDK (for example when testing locally), the game shows short
 demo ads instead.
 
 ## Still planned
 
-- An item pack.
-- Levels and gear that change how the duck plays.
-- A daily goal with a bread reward.
+- An item pack: new things to win and buy.
+- Levels that change how the duck plays (worn gear does now).

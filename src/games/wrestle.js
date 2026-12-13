@@ -21,7 +21,7 @@
   const T = {
     idle: (n) => rand(lerp(0.9, 0.45, hard(n)), lerp(1.6, 1.0, hard(n))),   // s between his charges
     wind: (n) => lerp(0.62, 0.34, hard(n)),                // s he rears up before he charges: the '!'
-    stun: (n) => lerp(1.0, 0.55, hard(n)),                 // s he stays dizzy after his charge bounced off
+    stun: (n) => lerp(1.0, 0.55, hard(n)) * (1 + D.perks.get('dizzy')),   // s he stays dizzy after his charge bounced off (a mask: longer)
     perfect: (n) => lerp(0.32, 0.2, hard(n)),              // a shove this soon after the bounce is a perfect one
     feint: (n) => (n < 2 ? 0 : lerp(0.15, 0.35, hard(n))), // he rears up and does not come
     push: (n) => lerp(0.44, 0.34, hard(n)),                // how far a shove sends him (of TRAVEL), half again if perfect
