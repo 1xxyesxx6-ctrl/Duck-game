@@ -27,7 +27,8 @@
   // every event goes through here: kept in T.log (the last 200), shown with ?stats=log, sent if allowed. Values are numbers,
   // or words of letters, digits, _ + and - (ByteBrew reads key=value;key=value, and wants no spaces, dots or colons)
   function send(name, props) {
-    if (!SAVE.share) return;
+    if (T.tap) T.tap(name, props || {});                // the dev add-on watches every event, even one that is not sent
+    if (!SAVE.share || (D.dev && D.dev.on)) return;     // and a dev device sends none: its own testing is not how people play
     const p = {};
     for (const k in props || {}) {
       const v = props[k];
@@ -44,6 +45,7 @@
   // ByteBrew: loaded only when there are keys, the player allows it, and not inside a claude.ai preview
   function startByteBrew() {
     if (!KEYS.app || !KEYS.key || T.loading || T.bb || !SAVE.share || inClaude) return;
+    if (D.dev && D.dev.on) return;                       // a dev device: ByteBrew would count its visit by itself, whatever is sent
     T.loading = true;
     const s = document.createElement('script');
     s.src = SDK; s.integrity = SDK_HASH; s.crossOrigin = 'anonymous'; s.async = true;

@@ -102,6 +102,39 @@ which ads they choose and how often they come back. Nothing is sent anywhere unt
 can turn it off in SETTINGS > PLAY STATS. [ANALYTICS.md](ANALYTICS.md) lists every event, how to turn it on, and the
 questions it answers.
 
+## Dev add-on (developer only)
+
+`src/dev.js` is a developer panel inside the game. It is locked: for a player it does nothing and shows nothing.
+
+- **Unlock a device:** press `` ` `` (the key under Esc), or hold three fingers on the screen for a second and a half,
+  and type the passphrase once. The device remembers it until LOCK in the panel. After that, the same key or
+  gesture opens and shuts the panel, and a small DEV button shows at the bottom of the screen. Esc shuts the panel too.
+- **The tools:**
+  - bread, each game's level, UNLOCK EVERYTHING, SKIP LESSONS;
+  - START any game on any difficulty at any dojo, +10 SCORE, END RUN;
+  - slow motion (x1/2, x1/4);
+  - pick a dojo and a coach;
+  - move the clock on by a day or a week (for the daily gift and goals), and NEW DAY;
+  - the play stats the game would send, shown and not sent;
+  - a tally, kept on the device, of what ended each run;
+  - NEW PASSPHRASE, LOCK, and WIPE SAVE (two taps).
+
+  Opening the panel in a run pauses it.
+- **No play stats from a dev device.** The game's events are not recorded or sent, and ByteBrew's script is not loaded
+  (from the next page load after unlocking). Your own testing stays out of how people play.
+- **The passphrase:** the game holds only a salted hash of it (PBKDF2-SHA256, 300000 rounds, in `src/dev.js`), so
+  reading the code, or this public repository, does not give it away. Capitals, spaces and dashes do not matter when
+  typing it. `node tools/dev_pass.js` makes a new random one, prints it once, and puts its hash in `src/dev.js`
+  (`--stdin` hashes one you choose, read from standard input). NEW PASSPHRASE in the panel does the same on the
+  device: it makes a line (`iter`, `salt`, `hash`) to paste over `const KEY` in `src/dev.js`, and the passphrase never
+  leaves the device. The hash needs a secure page (https or localhost).
+- **What it is not: a lock on the game.** The game runs in the player's own browser, and anyone can already change
+  their own saved game from the browser's console. The gate keeps the panel out of players' sight and keeps your
+  testing out of the play stats. It does not stop a determined player, and the unlocked flag is only a value kept in
+  the browser.
+- **Leave it out of a portal upload.** Do not upload `src/dev.js`, and delete its `<script>` line in `index.html`. (It
+  also switches itself off on CrazyGames, but a portal build has no use for it.)
+
 ## The original and what was added
 
 The first commit, `a65c1a5`, is the original game: a byte-for-byte copy of the "Duck Dunk Diving" artifact (26 files).
@@ -114,7 +147,7 @@ New files:
 - `src/games/race.js`: race day. `src/ending.js`: the five-panel comic after the first win.
 - `src/games/wrestle.js`: wrestling, lesson four.
 - `src/perks.js`: what each item does. `src/daily.js`: DAILY BREAD and the daily goals. `src/track.js`: play stats,
-  described in `ANALYTICS.md`.
+  described in `ANALYTICS.md`. `src/dev.js`: the dev add-on (above).
 - `assets/more0.png`, `assets/more.js`: the new drawings (Robo-Duck racing, the finish flag, the laurel, the ring, the
   masks, the hoop, gulls, beach ball and gold ring, fish, jellies, anchors and vents, boxes and pigeons, and the
   wrestling's "let go" sign), in a sheet of their own so the original sheets and `assets/manifest.js` stay
@@ -140,6 +173,8 @@ Changes to original files:
 - `src/games/dive.js`, `src/games/swim.js`, `src/games/bike.js`: where the gear changes the game, what comes
   further on in each (see the table above), how far on a harder difficulty starts, and what ended each run for the
   play stats. The first dives, swims and roofs play as before on NORMAL.
+- `src/track.js`, `src/game.js` (the dev add-on's two small hooks): a dev device sends no play stats and the add-on can
+  watch every event (`T.tap`), and the game's clock can be slowed (`D.timeScale`, which is 1 unless the add-on sets it).
 - `src/games/race.js` marks race day, so the lessons leave their new obstacles out of it, and makes Robo-Duck faster
   on a harder difficulty.
 
@@ -157,9 +192,14 @@ Changes to original files:
   each. Runs alternate between 1280x720 and a 390x844 phone. `--shots` saves screenshots, including the first time
   each new obstacle comes. `--tier T` plays on a difficulty, 0 (NORMAL) to 4 (LEGEND), with the level it needs. Each
   run's line says what ended it. It needs Playwright.
+- `node tools/dev_pass.js [--stdin]` sets the dev add-on's passphrase (see above). It prints a new random one once, or
+  hashes the one given on standard input, and writes the hash into `src/dev.js`.
 - `node tools/meta_test.js [--sdk PATH]` checks the daily goals and DAILY BREAD, with the clock moved on by days. It
   checks each item's effect in its game, the difficulty picker and the skill each difficulty gives, and every play
-  stats event, including what ended each run and that PLAY STATS off sends nothing. With
+  stats event, including what ended each run and that PLAY STATS off sends nothing. It also checks the dev add-on:
+  that it is locked, shows nothing and changes nothing without the passphrase, that it unlocks with one and
+  remembers the device, each tool, and that a dev device sends no play stats. It serves the add-on with a test
+  passphrase of its own, so the real one is never needed. With
   `--sdk` (ByteBrew's `dist/ByteBrewSDK.js` from the npm package `bytebrew-web-sdk@1.0.1`), it also runs ByteBrew's real
   script against a stand-in for its server. It needs Playwright.
 

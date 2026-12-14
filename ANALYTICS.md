@@ -14,6 +14,9 @@ they buy and wear, which ads they choose, and how often they come back. `src/tra
 - **Players can turn it off** in SETTINGS > PLAY STATS. When they do, nothing more is recorded or sent, and ByteBrew is
   told to stop as well.
 - **Never inside claude.ai.** ByteBrew is not loaded in a claude.ai preview of the game.
+- **Never from the developer's own device.** A device unlocked with the dev add-on (README) records and sends no
+  events, and does not load ByteBrew, so testing is not counted as players. The add-on's panel shows what would have
+  been sent.
 
 ## Turn it on
 

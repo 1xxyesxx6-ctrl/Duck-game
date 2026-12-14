@@ -914,6 +914,7 @@
     let dt = last ? (now - last) / 1000 : 0.016;
     last = now;
     if (dt > 0.05) dt = 0.05;
+    dt *= D.timeScale || 1;                            // the dev add-on's slow motion
     if (dt <= 0) return;
     update(dt);
     draw();

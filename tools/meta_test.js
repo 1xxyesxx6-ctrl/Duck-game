@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /* Duck Dunk Diving - checks what brings players back, and the play stats, in a headless browser: the daily goals and
    DAILY BREAD (with the clock moved on a day, then days, at a time), the gear that helps in each game, the difficulty
-   picker and the skill it gives, the dojos a race win opens and their coaches, and the events the game records.
+   picker and the skill it gives, the dojos a race win opens and their coaches, the events the game records, and the dev
+   add-on (locked for everyone, one passphrase opens it: tested with a passphrase of its own, never the real one).
 
    node tools/meta_test.js [--sdk PATH]
 
@@ -11,7 +12,7 @@
 
    Serves the folder itself. Fails on any error in the page. Needs Playwright (require('playwright')). */
 'use strict';
-const http = require('http'), fs = require('fs'), path = require('path');
+const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
 const { chromium } = require('playwright');
 
 const ROOT = path.join(__dirname, '..');
@@ -45,7 +46,8 @@ function check(name, ok, info) {
 }
 const near = (a, b, tol) => Math.abs(a - b) <= (tol || 1e-6);
 
-// a page with the game started. o: { w, h, keys, qs, host (serve the game from this https origin instead) }
+// a page with the game started. o: { w, h, keys, qs, host (serve the game from this https origin instead), save,
+//   devSrc (serve src/dev.js with this text), flag (the dev add-on's unlock flag, there from the start), raw (leave the clock alone) }
 async function open(browser, o) {
   o = o || {};
   const page = await browser.newPage({ viewport: { width: o.w || 1280, height: o.h || 720 } });
@@ -70,6 +72,8 @@ async function open(browser, o) {
     r.fulfill({ status: 200, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*',
       'access-control-expose-headers': 'session_key', session_key: 'TEST-SESSION' }, body: '{}' });
   });
+  if (o.devSrc) await page.route('**/src/dev.js', (r) => r.fulfill({ status: 200, headers: { 'content-type': 'text/javascript' }, body: o.devSrc }));
+  if (o.flag) await page.addInitScript((f) => { if (!sessionStorage.getItem('meta_test_flag')) { sessionStorage.setItem('meta_test_flag', 1); localStorage.setItem('ddd_dev', JSON.stringify(f)); } }, o.flag);
   if (o.keys) await page.addInitScript((k) => { window.DDD_STATS_KEYS = k; }, o.keys);
   if (o.save) await page.addInitScript((sv) => { if (!sessionStorage.getItem('meta_test_saved')) { sessionStorage.setItem('meta_test_saved', 1); localStorage.setItem('ddd_save', JSON.stringify(sv)); } }, o.save);
   let base = 'http://127.0.0.1:' + PORT;
@@ -84,10 +88,10 @@ async function open(browser, o) {
   await page.goto(base + '/index.html' + (o.qs || ''));
   await page.waitForFunction(() => window.DDD && DDD.game && DDD.game.started, null, { timeout: 20000 });
   // in the page: the clock moved on (days), the game run on for sec seconds at once, an item picked in the shop
-  await page.evaluate(() => {
+  await page.evaluate((raw) => {
     const now = Date.now.bind(Date);
     window.__days = 0;
-    DDD.now = () => now() + window.__days * 864e5;
+    if (!raw) DDD.now = () => now() + window.__days * 864e5;
     window.__run = (sec) => DDD.debug.step(sec);
     window.__pick = (id) => {
       const shop = DDD.debug.pages.shop, it = DDD.ITEMS.find((x) => x.id === id);
@@ -100,7 +104,7 @@ async function open(browser, o) {
       throw new Error('no card for ' + id);
     };
     window.__ev = (name) => DDD.track.log.filter((e) => e.e === name).map((e) => e.p);
-  });
+  }, !!o.raw);
   return { page, errors, logs, posts, cdn };
 }
 
@@ -777,6 +781,309 @@ async function bytebrew(browser) {
   return errors;
 }
 
+// ---------------------------------------------------------------- 9. the dev add-on: locked for everyone, opened by one passphrase
+// The real passphrase is not here and not needed: the add-on is served with a key for DEV_PASS instead (typed as a phone types: a capital, spaces).
+const DEV_PASS = 'Test-Pass 123 xyz';
+function devSource() {
+  const salt = crypto.randomBytes(16), hash = crypto.pbkdf2Sync('testpass123xyz', salt, 300000, 32, 'sha256').toString('hex');
+  const src = fs.readFileSync(path.join(ROOT, 'src/dev.js'), 'utf8').replace(/const KEY = \{[^\n]*\};/, "const KEY = { iter: 300000, salt: '" + salt.toString('hex') + "', hash: '" + hash + "' };");
+  if (src.indexOf(hash) < 0) throw new Error('src/dev.js has no KEY line to swap');
+  return src;
+}
+async function devAddon(browser) {
+  console.log('dev add-on');
+  const errors = [], src = devSource();
+  const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const press = (page, text, n) => page.locator('#dddev button').filter({ hasText: new RegExp('^' + esc(text) + '$') }).nth(n || 0).click();
+  const levelBtn = (page, game, sign) => page.locator('#dddev span').filter({ hasText: new RegExp('^' + game + ' LV') }).locator('xpath=..')
+    .locator('button').filter({ hasText: new RegExp('^' + esc(sign) + '$') }).click();
+  const look = (page) => page.evaluate(() => ({ on: DDD.dev ? DDD.dev.on : 'none', panel: !!document.getElementById('dddev'), gate: !!document.getElementById('dddev-gate'),
+    chip: !!document.getElementById('dddev-chip'), flag: localStorage.getItem('ddd_dev'), scale: DDD.timeScale, mode: DDD.debug.G.mode, overlay: DDD.debug.G.overlay }));
+  const booted = (page) => page.waitForFunction(() => window.DDD && DDD.game && DDD.game.started, null, { timeout: 20000 });
+  const reloaded = async (page, act) => { await Promise.all([page.waitForEvent('load'), act()]); await booted(page); };
+  const no = (page) => page.waitForFunction(() => /\bno\b/.test(document.getElementById('dddev-gate').innerText), null, { timeout: 8000 });
+  // fingers on the screen, made up: down together, up after ms (early: the ones that lift at half a second)
+  const fingers = (page, ids, ms, early) => page.evaluate(async ([ids, ms, early]) => {
+    const fire = (type, id) => document.body.dispatchEvent(new PointerEvent(type, { pointerType: 'touch', pointerId: id, isPrimary: id === ids[0], bubbles: true }));
+    const wait = (t) => new Promise((r) => setTimeout(r, t));
+    ids.forEach((id) => fire('pointerdown', id));
+    if (early) { await wait(500); early.forEach((id) => fire('pointerup', id)); await wait(ms - 500); } else await wait(ms);
+    ids.forEach((id) => fire('pointerup', id));
+  }, [ids, ms, early || null]);
+  const showPanel = async (page) => { if (!(await look(page)).panel) await page.keyboard.press('Backquote'); };
+  const typeIn = async (page, pass) => { await page.locator('#dddev-pass').fill(pass); await page.keyboard.press('Enter'); };
+
+  // ---- locked: what every player has (the real src/dev.js, whose passphrase this test does not know)
+  {
+    const t = await open(browser, { raw: true });
+    const page = t.page;
+    const s0 = await look(page);
+    const c0 = await page.evaluate(() => ({ drift: Math.abs(DDD.now() - Date.now()), stats: DDD.track.log.some((e) => e.e === 'session_start') }));
+    check('locked: no panel, no DEV button, no flag, the real clock, no slow motion', s0.on === false && !s0.panel && !s0.gate && !s0.chip && s0.flag === null && s0.scale === undefined && c0.drift < 50, [s0, c0]);
+    check('locked: the play stats are recorded as they were', c0.stats);
+    await page.evaluate(() => { DDD.debug.SAVE.told.dive = true; DDD.debug.startRun('dive'); window.__keys = []; const input = DDD.input; DDD.input = (type, a, b, c) => { if (/^(keydown|keyup|escape)$/.test(type)) window.__keys.push(type + (a ? ':' + a : '')); return input(type, a, b, c); }; });   // what the game hears of the keyboard
+    await page.keyboard.press('Backquote');
+    const g1 = await look(page);
+    check('locked: ` shows a passphrase box and nothing more, and the run goes on', g1.gate && !g1.panel && g1.on === false && g1.mode === 'play' && g1.overlay === null, g1);
+    await page.keyboard.type('p q');                                    // P pauses the game; Space starts a dive
+    await page.keyboard.press('Enter');
+    await no(page);
+    const g2 = await page.evaluate(() => ({ keys: __keys.slice(), overlay: DDD.debug.G.overlay, val: document.getElementById('dddev-pass').value }));
+    check('typing in the box is not the game\'s input (no P, Space or Enter), a wrong try says no and clears the box', g2.keys.length === 0 && g2.overlay === null && g2.val === '', g2);
+    await page.keyboard.press('Escape');
+    const g3 = await page.evaluate(() => ({ gate: !!document.getElementById('dddev-gate'), overlay: DDD.debug.G.overlay, keys: __keys.slice() }));
+    check('Esc closes the box and the game does not hear it (no pause)', !g3.gate && g3.overlay === null && g3.keys.length === 0, g3);
+    await page.keyboard.press('Space');
+    check('(the game does hear Space once the box is gone)', (await page.evaluate(() => __keys.slice())).join() === 'keydown:Space,keyup:Space');
+    await page.keyboard.press('Backquote');
+    await typeIn(page, DEV_PASS);                                       // a passphrase, but not this game's
+    await no(page);
+    const w = await look(page);
+    check('a wrong passphrase stays locked: no panel, no DEV button, no flag', !w.on && !w.panel && w.gate && !w.chip && w.flag === null, w);
+    await page.mouse.click(5, 5);
+    check('a tap outside the box closes it', !(await look(page)).gate);
+    await page.keyboard.press('Backquote');
+    await page.locator('#dddev-gate button').filter({ hasText: /^CANCEL$/ }).click();
+    check('CANCEL closes it', !(await look(page)).gate);
+    await fingers(page, [1, 2], 1800);
+    const f2 = (await look(page)).gate;
+    await fingers(page, [4, 5, 6], 1800, [6]);
+    const f3 = (await look(page)).gate;
+    await fingers(page, [7, 8, 9], 1800);
+    const f4 = (await look(page)).gate;
+    check('three fingers held 1.5 s show the box; two fingers do not, nor three that let go early', !f2 && !f3 && f4, [f2, f3, f4]);
+    errors.push(...t.errors);
+    await page.close();
+  }
+
+  // ---- unlocking: the right passphrase, remembered on this device only
+  {
+    const t = await open(browser, { raw: true, devSrc: src });
+    const page = t.page;
+    await page.keyboard.press('Backquote');
+    await typeIn(page, DEV_PASS);
+    await page.waitForSelector('#dddev', { timeout: 10000 });
+    const u = await look(page);
+    check('the right passphrase unlocks: the panel, the DEV button, and a flag kept on this device', u.on === true && u.panel && !u.gate && u.chip && JSON.parse(u.flag).v === 1, u);
+    await page.reload(); await booted(page);
+    const r = await look(page);
+    check('after a reload: still unlocked, the DEV button shows, the panel is shut', r.on === true && r.chip && !r.panel, r);
+    const other = await open(browser, { raw: true, devSrc: src });
+    const o = await look(other.page);
+    check('another device (nothing kept): locked', o.on === false && !o.chip && o.flag === null, o);
+    errors.push(...other.errors);
+    await other.page.close();
+    const seq = [];
+    await page.keyboard.press('Backquote'); seq.push((await look(page)).panel);
+    await page.keyboard.press('Escape'); seq.push((await look(page)).panel);
+    await page.keyboard.press('Backquote'); seq.push((await look(page)).panel);
+    await press(page, 'CLOSE'); seq.push((await look(page)).panel);
+    await page.locator('#dddev-chip').click(); seq.push((await look(page)).panel);
+    await page.locator('#dddev-chip').click(); seq.push((await look(page)).panel);
+    await fingers(page, [1, 2, 3], 1800); seq.push((await look(page)).panel);
+    await fingers(page, [4, 5, 6], 1800); seq.push((await look(page)).panel);
+    check('the panel opens and shuts with `, Esc, CLOSE, the DEV button and three fingers', seq.join() === 'true,false,true,false,true,false,true,false', seq);
+
+    // a new passphrase: a line to give the developer, the passphrase itself kept here
+    await page.keyboard.press('Backquote');
+    const mk = async (a, b) => {
+      await page.locator('#dddev-new').fill(a); await page.locator('#dddev-again').fill(b);
+      const before = await page.evaluate(() => document.getElementById('dddev-hash').value);
+      await press(page, 'MAKE THE LINE');
+      if (a.length >= 10 && a.toLowerCase().replace(/[\s-]+/g, '') === b.toLowerCase().replace(/[\s-]+/g, '')) await page.waitForFunction((v) => document.getElementById('dddev-hash').value !== v, before, { timeout: 8000 });
+      return page.evaluate(() => ({ line: document.getElementById('dddev-hash').value, text: document.getElementById('dddev').innerText, typed: document.getElementById('dddev-new').value }));
+    };
+    const short = await mk('short', 'short');
+    const diff = await mk('Another-Pass 9876', 'another-pass-1234');
+    const good = await mk('Another-Pass 9876', 'another pass 9876');
+    const good2 = await mk('Another-Pass 9876', 'Another-Pass 9876');
+    const m = /^iter: 300000, salt: '([0-9a-f]{32})', hash: '([0-9a-f]{64})'$/.exec(good.line), m2 = /salt: '([0-9a-f]{32})'/.exec(good2.line);
+    const want = m && crypto.pbkdf2Sync('anotherpass9876', Buffer.from(m[1], 'hex'), 300000, 32, 'sha256').toString('hex');
+    check('NEW PASSPHRASE refuses a short one and two that differ', short.line === '' && /at least 10/.test(short.text) && diff.line === '' && /do not match/.test(diff.text), [short.text.slice(0, 160), diff.line]);
+    check('NEW PASSPHRASE makes iter, salt and hash (the real PBKDF2 of it, a new salt each time), and leaves nothing typed', !!m && m[2] === want && !!m2 && m2[1] !== m[1] && good.typed === '', [good.line, want]);
+
+    // LOCK: forgotten here, and the play stats flow again
+    await reloaded(page, () => press(page, 'LOCK'));
+    const l = await look(page);
+    await page.evaluate(() => { window.__sent = []; DDD.track.sink = (n) => window.__sent.push(n); DDD.debug.SAVE.told.dive = true; DDD.debug.startRun('dive'); DDD.debug.R.end = 'rim'; DDD.debug.gameOver(); });
+    const sent = await page.evaluate(() => __sent.slice());
+    check('LOCK: after the reload it is locked again (no flag, no button), and the play stats flow', l.on === false && !l.chip && l.flag === null && sent.indexOf('run_end') >= 0, [l, sent]);
+    errors.push(...t.errors);
+    await page.close();
+  }
+
+  // ---- the tools, on a device that has been unlocked (a new save, so nothing is open yet)
+  {
+    const t = await open(browser, { raw: true, devSrc: src, flag: { v: 1, days: 0 } });
+    const page = t.page;
+    const ev = (fn, a) => page.evaluate(fn, a);
+    await showPanel(page);
+    await page.locator('#dddev select').nth(0).selectOption('bike');
+    await page.locator('#dddev select').nth(1).selectOption('4');
+    await page.locator('#dddev select').nth(2).selectOption('gold');
+    await press(page, 'START');
+    await page.waitForTimeout(400);
+    const st = await ev(() => ({ mode: DDD.debug.G.mode, ov: DDD.debug.G.overlay, game: DDD.shell.game().id, diff: DDD.debug.R.diff, dojo: DDD.debug.SAVE.dojo, lv: DDD.shell.level('bike'),
+      told: DDD.debug.SAVE.told.bike, panel: !!document.getElementById('dddev'), time: DDD.debug.R.time }));
+    check('START: the bike on LEGEND at the golden dojo, from a new save (no lesson, no level in the way); the panel shuts and the run goes',
+      st.mode === 'play' && st.ov === null && st.game === 'bike' && st.diff === 4 && st.dojo === 'gold' && st.lv >= 8 && st.told === true && !st.panel && st.time > 0.1, st);
+    await showPanel(page);
+    const paused = await ev(() => DDD.debug.G.overlay);
+    await press(page, '+10 SCORE');
+    check('opening the panel in a run pauses it; +10 SCORE adds 10', paused === 'pause' && (await ev(() => DDD.debug.R.score)) === 10, paused);
+    await press(page, 'END RUN');
+    check('END RUN ends the run (the game-over panel)', (await ev(() => DDD.debug.G.overlay)) === 'over');
+    // slow motion: a quarter speed, then back
+    await press(page, 'x1/4');
+    const k4 = await ev(() => DDD.timeScale);
+    await press(page, 'START');
+    await page.waitForTimeout(1000);
+    const q = await ev(() => DDD.debug.R.time);
+    await showPanel(page);
+    await press(page, 'x1');
+    const k1 = await ev(() => DDD.timeScale);
+    await press(page, 'START');
+    await page.waitForTimeout(1000);
+    const f = await ev(() => DDD.debug.R.time);
+    check('SPEED x1/4 runs the game a quarter as fast, x1 at full speed (a second of waiting: R.time)', k4 === 0.25 && k1 === 1 && q > 0.12 && q < 0.4 && f > 0.7 && f < 1.15, { k4, k1, q, f });
+    // START from a run the panel paused: a new game, not paused
+    await showPanel(page);
+    await page.locator('#dddev select').nth(0).selectOption('dive');
+    await page.locator('#dddev select').nth(1).selectOption('0');
+    await press(page, 'START');
+    await page.waitForTimeout(500);
+    const sp = await ev(() => ({ game: DDD.shell.game().id, ov: DDD.debug.G.overlay, time: DDD.debug.R.time, diff: DDD.debug.R.diff }));
+    check('START from a paused run: a new run (dive on NORMAL), not paused', sp.game === 'dive' && sp.ov === null && sp.time > 0.2 && sp.diff === 0, sp);
+
+    // progress
+    await showPanel(page);
+    const lv = (id) => ev((id) => DDD.shell.level(id), id);
+    const b0 = await ev(() => DDD.debug.SAVE.bread);
+    await press(page, '+100 BREAD'); await press(page, '+1000');
+    check('+100 BREAD and +1000', (await ev(() => DDD.debug.SAVE.bread)) === b0 + 1100);
+    const bike0 = await lv('bike');
+    await levelBtn(page, 'BIKE', '+');
+    const bike1 = await lv('bike');
+    await levelBtn(page, 'BIKE', '-');
+    for (let i = 0; i < 20; i++) await levelBtn(page, 'DIVE', '-');
+    for (let i = 0; i < 16; i++) await levelBtn(page, 'SWIM', '+');
+    const lvs = { bike0, bike1, bike2: await lv('bike'), dive: await lv('dive'), swim: await lv('swim'), text: await page.locator('#dddev').innerText() };
+    check('LV + and -: one at a time, never under 1 or over 15, and the label follows', lvs.bike1 === lvs.bike0 + 1 && lvs.bike2 === lvs.bike0 && lvs.dive === 1 && lvs.swim === 15 &&
+      new RegExp('BIKE LV ' + lvs.bike2).test(lvs.text) && /SWIM LV 15/.test(lvs.text), lvs);
+    const c0 = await ev(() => ({ open: DDD.games.filter((g) => DDD.shell.isOpen(g)).length, all: DDD.games.length, items: DDD.ITEMS.every((it) => DDD.debug.SAVE.own.indexOf(it.id) >= 0),
+      dojos: DDD.DOJOS.filter((d) => DDD.dojos.isOpen(d)).length }));
+    await press(page, 'UNLOCK EVERYTHING');
+    const c1 = await ev(() => ({ open: DDD.games.filter((g) => DDD.shell.isOpen(g)).length, all: DDD.games.length, items: DDD.ITEMS.every((it) => DDD.debug.SAVE.own.indexOf(it.id) >= 0),
+      dojos: DDD.DOJOS.filter((d) => DDD.dojos.isOpen(d)).length }));
+    check('UNLOCK EVERYTHING opens every game and item (not open before; the dojos were, from START at the golden one)', c0.open < c0.all && !c0.items && c0.dojos === 4 && c1.open === c1.all && c1.items && c1.dojos === 4, [c0, c1]);
+    await ev(() => { const S = DDD.debug.SAVE; S.intro = false; S.told = {}; });
+    await press(page, 'SKIP LESSONS');
+    check('SKIP LESSONS: the story seen, every lesson told', await ev(() => DDD.debug.SAVE.intro === true && DDD.games.every((g) => DDD.debug.SAVE.told[g.id]) && DDD.debug.SAVE.told.race_end === true));
+
+    // dojos and coaches
+    await press(page, 'NEON');
+    const dj = await ev(() => ({ dojo: DDD.debug.SAVE.dojo, harbor: DDD.dojos.isOpen(DDD.DOJOS.find((d) => d.id === 'harbor')), neon: DDD.dojos.isOpen(DDD.DOJOS.find((d) => d.id === 'neon')) }));
+    await press(page, 'CAPTAIN');
+    const co1 = await ev(() => DDD.debug.SAVE.coach);
+    await press(page, 'ACE');
+    const co2 = await ev(() => ({ coach: DDD.debug.SAVE.coach, gold: DDD.dojos.isOpen(DDD.DOJOS.find((d) => d.id === 'gold')) }));
+    await press(page, 'OLD', 0);
+    check('DOJO and COACH buttons: you travel (and it is open), the coach is picked (and his dojo opens)', dj.dojo === 'neon' && dj.harbor && dj.neon && co1 === 'captain' && co2.coach === 'ace' && co2.gold &&
+      (await ev(() => DDD.debug.SAVE.dojo)) === 'old', [dj, co1, co2]);
+
+    // time
+    await ev(() => { const S = DDD.debug.SAVE; S.intro = true; S.daily.got = DDD.daily.today(); });
+    const day0 = await ev(() => DDD.daily.today());
+    const r0 = await ev(() => DDD.daily.ready());
+    await press(page, '+1 DAY');
+    const a = await ev(() => ({ today: DDD.daily.today(), ready: DDD.daily.ready(), days: DDD.dev.days, mode: DDD.debug.G.mode, kept: JSON.parse(localStorage.getItem('ddd_dev')).days, skew: DDD.now() - Date.now() }));
+    await page.waitForTimeout(1200);
+    const pop = await ev(() => DDD.debug.G.overlay);
+    check('+1 DAY: the date moves on, the gift is ready again, and its pop-up comes on the home screen', !r0 && a.today !== day0 && a.ready && a.days === 1 && a.kept === 1 && Math.abs(a.skew - 864e5) < 2000 && a.mode === 'home' && pop === 'daily', [r0, a, pop]);
+    await press(page, '+7 DAYS');
+    await page.reload(); await booted(page);
+    const rl = await ev(() => ({ days: DDD.dev.days, skew: DDD.now() - Date.now() }));
+    check('+7 DAYS, then a reload: the clock is still 8 days on', rl.days === 8 && Math.abs(rl.skew - 8 * 864e5) < 2000, rl);
+    await showPanel(page);
+    await press(page, 'BACK TO NOW');
+    const back = await ev(() => ({ days: DDD.dev.days, skew: Math.abs(DDD.now() - Date.now()), today: DDD.daily.today(), flag: JSON.parse(localStorage.getItem('ddd_dev')).days }));
+    check('BACK TO NOW: the real day again', back.days === 0 && back.skew < 50 && back.today === day0 && back.flag === 0, back);
+    await ev(() => { DDD.debug.SAVE.daily.got = DDD.daily.today(); });
+    await press(page, 'NEW DAY');
+    check('NEW DAY: today\'s gift and goals start again', await ev(() => DDD.debug.SAVE.daily.got === undefined && DDD.daily.ready() && DDD.debug.SAVE.daily.goals.length > 0));
+
+    // the play stats it would send: shown here, not sent, and a tally of what ends runs
+    await ev(() => { window.__sent = []; window.__log0 = DDD.track.log.length; DDD.track.sink = (n) => window.__sent.push(n); });
+    const end = (how) => ev((how) => { const D = DDD.debug; D.G.overlay = null; D.SAVE.told.dive = true; D.startRun('dive'); D.R.end = how; D.gameOver(); }, how);
+    await end('rim'); await end('rim'); await end('gull');
+    const none = await ev(() => ({ sent: __sent.length, log: DDD.track.log.length - __log0, queue: DDD.track.queue.length }));
+    await showPanel(page);
+    const logTxt = await page.locator('#dddev pre').nth(0).innerText(), endsTxt = await page.locator('#dddev pre').nth(1).innerText();
+    check('a dev device sends no play stats (none logged, queued or given to ByteBrew), and the panel shows them', none.sent === 0 && none.log === 0 && none.queue === 0 && /run_end game=dive how=over/.test(logTxt), [none, logTxt.slice(0, 120)]);
+    const kept = JSON.parse(await ev(() => localStorage.getItem('ddd_dev_ends')));
+    check('WHAT ENDED RUNS: the tally counts each end, and it is kept on the device', endsTxt === 'dive: gull 1, rim 2' && kept['dive:rim'] === 2 && kept['dive:gull'] === 1, [endsTxt, kept]);
+    await press(page, 'CLEAR');
+    await press(page, 'CLEAR TALLY');
+    check('CLEAR and CLEAR TALLY empty the log and the tally', (await page.locator('#dddev pre').nth(0).innerText()) === 'nothing yet' &&
+      (await page.locator('#dddev pre').nth(1).innerText()) === 'no run has ended yet' && (await ev(() => localStorage.getItem('ddd_dev_ends'))) === '{}');
+
+    // WIPE SAVE: asks twice, and only wipes the game (this device stays unlocked)
+    await ev(() => { DDD.debug.SAVE.bread = 777; DDD.shell.save(); });
+    await press(page, 'WIPE SAVE');
+    const w1 = await ev(() => ({ bread: DDD.debug.SAVE.bread, saved: !!localStorage.getItem('ddd_save'), text: document.getElementById('dddev').innerText }));
+    await page.waitForTimeout(3300);
+    const w2 = await page.locator('#dddev').innerText();
+    await press(page, 'WIPE SAVE');
+    await reloaded(page, () => press(page, 'TAP AGAIN TO WIPE'));
+    const w3 = await ev(() => ({ bread: DDD.debug.SAVE.bread, on: DDD.dev.on, flag: !!localStorage.getItem('ddd_dev') }));
+    check('WIPE SAVE needs a second tap within 3 s (it asks, then stops asking); the second wipes the game and leaves the device unlocked',
+      w1.bread === 777 && w1.saved && /TAP AGAIN TO WIPE/.test(w1.text) && !/TAP AGAIN TO WIPE|tap again within/.test(w2) && w3.bread === 0 && w3.on === true && w3.flag, [w1.bread, w1.saved, w3]);
+    errors.push(...t.errors);
+    await page.close();
+  }
+
+  // ---- ByteBrew: a dev device does not load its script (it would count the visit by itself); any other device does, with keys
+  {
+    const keys = { app: 'TEST-APP', key: 'TEST-KEY' };
+    const dev = await open(browser, { raw: true, devSrc: src, flag: { v: 1, days: 0 }, keys });
+    await dev.page.waitForTimeout(1500);
+    const plain = await open(browser, { raw: true, devSrc: src, keys });
+    await plain.page.waitForTimeout(1500);
+    check('a dev device does not load ByteBrew, with keys set; the same page on another device does', dev.cdn.length === 0 && dev.posts.length === 0 && plain.cdn.length === 1, [dev.cdn.length, plain.cdn.length]);
+    errors.push(...dev.errors, ...plain.errors);
+    await dev.page.close(); await plain.page.close();
+  }
+
+  // ---- a phone: the box and the panel fit, and a finger does it all
+  {
+    const t = await open(browser, { w: 390, h: 844, raw: true, devSrc: src });
+    const page = t.page;
+    await fingers(page, [1, 2, 3], 1800);
+    const card = await page.evaluate(() => { const r = document.querySelector('#dddev-gate > div').getBoundingClientRect(); return { l: r.left, r: r.right, w: innerWidth }; });
+    await typeIn(page, DEV_PASS);
+    await page.waitForSelector('#dddev', { timeout: 10000 });
+    const fit = await page.evaluate(() => { const p = document.getElementById('dddev'), r = p.getBoundingClientRect(); return { l: r.left, r: r.right, w: innerWidth, side: p.scrollWidth - p.clientWidth, h: r.height, vh: innerHeight }; });
+    check('on a phone (390 wide): the box and the panel fit the screen, with no sideways scroll', card.l >= 0 && card.r <= card.w && fit.l >= 0 && fit.r <= fit.w + 1 && fit.side <= 0 && Math.abs(fit.h - fit.vh) <= 1, [card, fit]);
+    await press(page, 'START');
+    await page.waitForTimeout(300);
+    check('on a phone: START from the panel starts a run', (await look(page)).mode === 'play' && !(await look(page)).panel);
+    errors.push(...t.errors);
+    await page.close();
+  }
+
+  // ---- the portal: never there (not even for an unlocked device)
+  {
+    const t = await open(browser, { raw: true, host: 'duck-test.crazygames.com', flag: { v: 1, days: 0 } });
+    const page = t.page;
+    await page.keyboard.press('Backquote');
+    const p = await page.evaluate(() => ({ dev: typeof DDD.dev, gate: !!document.getElementById('dddev-gate'), panel: !!document.getElementById('dddev'), chip: !!document.getElementById('dddev-chip'), flag: !!localStorage.getItem('ddd_dev') }));
+    check('on CrazyGames the add-on is not there at all: no box, no panel, no button, even with the flag kept', p.dev === 'undefined' && !p.gate && !p.panel && !p.chip && p.flag, p);
+    errors.push(...t.errors);
+    await page.close();
+  }
+  return errors;
+}
+
 let PORT;
 (async () => {
   const srv = await serve();
@@ -784,7 +1091,7 @@ let PORT;
   const browser = await chromium.launch();
   const errors = [];
   try {
-    for (const part of (process.env.ONLY ? process.env.ONLY.split(",").map((n) => ({ goals, bread, gear, bike, stats, tiers, dojos, bytebrew })[n]) : [goals, bread, gear, bike, stats, tiers, dojos, bytebrew])) {
+    for (const part of (process.env.ONLY ? process.env.ONLY.split(",").map((n) => ({ goals, bread, gear, bike, stats, tiers, dojos, dev: devAddon, bytebrew })[n]) : [goals, bread, gear, bike, stats, tiers, dojos, devAddon, bytebrew])) {
       const e = await part(browser);
       if (e.length) { fails++; console.log('  ERRORS IN THE PAGE:\n    ' + e.join('\n    ')); }
       errors.push(...e);
