@@ -12,15 +12,16 @@ Serve the folder and open `index.html`, for example:
 python3 -m http.server 8000
 ```
 
-then go to http://localhost:8000. Tap, click or press any key: every game uses one button, held or let go.
+then go to http://localhost:8000. Tap, click or press any key: every game but BIKE uses one button, held or let go.
+BIKE has two: GO (the left half of the screen, or SPACE, ENTER, RIGHT or D) and HOP (the right half, or UP or W).
 
 | Game | How it plays |
 | --- | --- |
 | DIVE | Hold to charge, leap off the rusty tower, flap twice at most, and dunk into the floating ring. Further on: hoops to fly through (+2), gulls that knock you back, a beach ball to bounce off for a trick shot, and a gold ring that counts double. |
 | SWIM | Hold to dive, let go to float up, and dodge the junk in the old pool. Further on the pool comes in stretches, each in a new order every run: fish that swim at you, jellies that reach for you, anchors that drop as you come, and bubbles that push you up. Rings on the way score 2 more. |
-| BIKE | Pedal over the rooftops, take the ramps at speed, flip, and land on your wheels. Further on: roofs with no ramp, boxes that slow you down, and pigeons in the way. |
+| BIKE | Hold GO to pedal over the rooftops and take the ramps at speed. Tap HOP to hop, and in the air to flip; land on your wheels. Further on: roofs with no ramp, and boxes and rolling tires to hop (one hit costs speed, and the coach points to the ramp hop that still makes the gap). The top speed keeps creeping up as a run goes on. What keeps it fair: a clean landing keeps most of the speed (coming down level onto a ramp counts as clean), so holding GO always makes the next gap; a hop over a box or tire keeps all of it; a hop tapped on a ramp, or just before the low one, waits for its top (big air); a tap a hair after rolling off a roof still hops; a tap with too little air left to flip hops as he lands instead (a second tap while he spins, for a double flip, is the player's own risk); a box or tire he lands on just squashes; and every roof is long enough that no hop at top speed carries him past it. |
 | WRESTLE | When the masked rival rears up (!), hold to dig in. Let go while he is dizzy to shove him, and push him out of the ring. Each rival fights his own way: heavy slams, quick double charges, grabs (let go, or he throws you), fake charges and tricks. |
-| RACE | Race day: swim, bike and dive in one run against Robo-Duck's clock. The first win plays the ending. |
+| RACE | Race day: swim, bike and dive in one run against the dojo's rival. The first win plays the ending, and each dojo's first win opens the next dojo. |
 
 Points level the duck up in each game (Robo-Duck is level 10 at everything). Bread buys hats, glasses, capes and duck
 colours. Some things can only be won: the LAUREL for beating Robo-Duck, the red MASK for 25 ring-outs.
@@ -46,6 +47,22 @@ The game remembers the difficulty last picked in each game, and AGAIN keeps it.
 
 The game-over panel counts up the skill the run gave (+21 SKILL, EXPERT x3) and fills the game's level bar; the bar
 flashes gold at a level up. A new difficulty opening is news on the panel, like a level up.
+
+## Dojos and coaches
+
+The DOJOS button on the training screen shows the four dojos. Each has its own rooftops and sky, its own race rival,
+and a coach who joins the duck on his first visit. A dojo opens when the race at the one before it is won.
+
+| Dojo | Race rival | Coach | Opens |
+| --- | --- | --- | --- |
+| OLD DOJO | ROBO-DUCK | OLD DUCK | At the start |
+| HARBOR DOJO | PINK PANIC (4% faster) | CAPTAIN: +50% SWIM skill | A win at the OLD DOJO |
+| NEON DOJO | NIGHT DUCK (8% faster) | EL GRANDE: +50% WRESTLE skill | A win at the HARBOR DOJO |
+| GOLDEN DOJO | GOLDEN BEAK (12% faster) | ACE: +50% BIKE skill | A win at the NEON DOJO |
+
+The later races also bring the lessons' obstacles, play the swim and bike legs one difficulty harder at each dojo, and
+end in a harder dive; a win pays 25, 40, 60 and 100 bread. The COACH button picks any coach met so far, wherever the
+duck trains. The OLD DOJO with the OLD DUCK plays as the original did.
 
 ## Coming back each day
 
@@ -133,7 +150,7 @@ Changes to original files:
 - `tools/art_kit.py` is the drawing kit the original art was made with, recovered from the original project.
   `python3 tools/check_art.py` draws the original sheets again in a temporary folder and checks that they match the
   ones in `assets/`.
-- `node tools/play_test.js [race|wrestle|bike|swim|dive|lessons|all] [--runs N] [--size WxH] [--shots DIR] [--tier T]`
+- `node tools/play_test.js [race|wrestle|bike|swim|dive|lessons|all] [--runs N] [--size WxH] [--shots DIR] [--tier T] [--dojo ID]`
   plays the games in a headless browser with robot players, in real time with uneven frame times, and fails on any
   error in the page. Wrestling is also lost on purpose, continued through the ad, and lost again (`--quit N`: after N
   ring-outs; `--react MIN,MAX`: how slowly the robot reacts, in seconds). The lessons are played for up to `--secs S`

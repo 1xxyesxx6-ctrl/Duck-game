@@ -144,8 +144,8 @@ const S = { leg: 0, phase: 'count', t: 0, clock: 0, legT: 0, robo: ROBO, cur: nu
     R.news.unshift((S.won ? 'WON BY ' : 'LOST BY ') + fmt(Math.abs(S.margin)) + 'S');
   }
 
-  function down() { if (S.phase === 'run') S.cur.down(); }
-  function up() { if (S.phase === 'run') S.cur.up(); }
+  function down(p) { if (S.phase === 'run') S.cur.down(p); }
+  function up(p) { if (S.phase === 'run') S.cur.up(p); }
 
   // ---------------------------------------------------------------- drawing
   function duckX() { return S.cur.id === 'swim' ? R.duck.x : S.cur.id === 'bike' ? R.bike.x : R.ring ? R.ring.x : 600; }
@@ -234,7 +234,8 @@ const S = { leg: 0, phase: 'count', t: 0, clock: 0, legT: 0, robo: ROBO, cur: nu
   function hud(y0, half) {
     if (S.phase === 'run') S.cur.hud(y0, half);
     const w = D.tall ? Math.min(D.W - 200, 900) : clamp(D.W / 2 - 300, 360, 700), h = 26, me = mine(), he = his();
-    const x0 = D.tall ? D.W / 2 - w / 2 : D.W - 70 - w, y = D.tall ? D.H - 200 : 124;
+    // on a phone it sits over the bike's buttons in the bike leg
+    const x0 = D.tall ? D.W / 2 - w / 2 : D.W - 70 - w, y = D.tall ? D.H - (S.cur && S.cur.pads ? 330 : 200) : 124;
     ctx.fillStyle = '#1a1420'; ctx.fillRect(x0 - 6, y - h / 2 - 6, w + 12, h + 12);
     ctx.fillStyle = '#4a3f5c'; ctx.fillRect(x0, y - h / 2, w, h);
     ctx.fillStyle = '#7ad25f'; ctx.fillRect(x0, y - h / 2, w * me, h);
@@ -270,6 +271,7 @@ const S = { leg: 0, phase: 'count', t: 0, clock: 0, legT: 0, robo: ROBO, cur: nu
     get view() { return lessonGame(LEGS[0]).view; },
     get scene() { return S.cur && S.cur.scene; },
     get sayAbove() { return S.cur && S.cur.sayAbove; },
+    get multi() { return !!(S.cur && S.cur.multi); },     // the bike leg: GO and HOP at once
     // RACE WINS (all of them) is what the shop's LAUREL and the daily goal count
     stats: Object.assign({ race_wins: 'RACE WINS' }, ...DJ.DOJOS.map((d) => ({ [DJ.winsKey(d)]: 'WINS VS ' + DJ.RIVALS[d.rival].name })),
       { race_crashes: 'RACE CRASHES' }),

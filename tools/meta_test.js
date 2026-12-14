@@ -396,6 +396,124 @@ async function stats(browser) {
   return errors;
 }
 
+// ---------------------------------------------------------------- 4b. the bike: GO and HOP, and what keeps it fair
+async function bike(browser) {
+  console.log('bike');
+  const { page, errors } = await open(browser);
+  await page.evaluate(() => {
+    const S = DDD.debug.SAVE;
+    Object.assign(S.stats, { dive_best: 30, swim_best: 30, bike_best: 30 });
+    S.intro = true;
+    DDD.games.forEach((g) => { S.told[g.id] = true; });
+    S.told.race_end = true;
+  });
+  const r = await page.evaluate(() => {
+    const D = DDD, R = D.debug.R, M = D.A.meta.bike, out = {};
+    const fresh = () => { D.input('keyup', 'Space'); D.debug.G.overlay = null; D.debug.startRun('bike', 0); return R.bike; };
+    const run = (sec, until) => { for (let t = 0; t < sec; t += 1 / 60) { D.debug.step(1 / 60); if (until && until()) return true; } return false; };
+    const tap = () => { D.input('keydown', 'ArrowUp'); D.input('keyup', 'ArrowUp'); };
+    // GO held: he pedals up to speed. Let go: he rolls to a stop
+    let b = fresh();
+    D.input('keydown', 'Space'); run(1.5); out.go = Math.round(b.v);
+    D.input('keyup', 'Space'); run(3); out.stop = Math.round(b.v);
+    // one finger on GO (the left half), a second on HOP (the right half): he hops, and lifting the second finger keeps GO held
+    b = fresh();
+    D.input('down', 120, D.H - 120, 1); run(0.8);
+    D.input('down2', D.W - 120, D.H - 120, 2); const fingerHop = !b.on; D.input('up2', D.W - 120, D.H - 120, 2);
+    run(1.5, () => !!b.on); let v0 = b.v; run(0.5);
+    out.fingers = { hop: fingerHop, v0: Math.round(v0), v1: Math.round(b.v) };
+    D.input('up', 120, D.H - 120, 1);
+    // the same with keys: SPACE held, UP tapped
+    b = fresh();
+    D.input('keydown', 'Space'); run(0.8); tap(); const keyHop = !b.on, left = b.launch;
+    run(1.5, () => !!b.on); v0 = b.v; run(0.5);
+    out.keys = { hop: keyHop, left: Math.round(left), v0: Math.round(v0), v1: Math.round(b.v) };
+    // a tap on the ramp: he hops off its top, not there and then
+    b = fresh();
+    const r0 = R.roofs[0], [len, high] = M.ramps[r0.ramp];
+    D.input('keydown', 'Space');
+    run(20, () => b.mid > r0.x1 - len + 40); tap(); out.ramp = { waits: b.lip && !!b.on };
+    run(2, () => !b.on);
+    out.ramp.top = b.since < 0.05 && b.vy > b.launch * Math.sin(Math.atan2(high, len)) + 200;
+    // just before the low ramp (a hop there would sail over its top): a tap waits for the top too, and the big air comes
+    // down on the next roof
+    b = fresh();
+    D.input('keydown', 'Space');
+    run(20, () => b.mid > r0.x1 - len - 0.9 * b.v + len + 60);
+    const before = Math.round(r0.x1 - len - b.mid); tap(); out.low = { before: before, waits: b.lip && !!b.on };
+    run(2, () => !b.on); out.low.top = b.since < 0.05;
+    run(3, () => !!b.on || R.phase !== 'ride'); out.low.next = R.phase === 'ride' && R.at === 1;
+    // coming down level onto a steep ramp is a clean landing, and keeps all his speed
+    b = fresh();
+    const r2 = R.roofs.find((o) => o.i === 2), [len2, high2] = M.ramps[r2.ramp], rx = r2.x1 - 120, a2 = Math.atan2(high2, len2);
+    Object.assign(b, { on: null, x: rx, y: r2.y + high2 * (1 - 120 / len2) + 34 / Math.cos(a2) + 41 + 25, vx: 600, vy: -300, rot: 0, w: 0, flip: 0,
+      air: 0.5, since: 9, launch: 600, lip: false, ramp: false, landed: 9, buffer: false });
+    R.at = 1; R.phase = 'ride';
+    run(1, () => !!b.on || R.phase !== 'ride');
+    out.onRamp = { ramp: r2.ramp, ok: R.phase === 'ride' && b.on === r2, v: Math.round(b.v) };
+    // he leaves the top without a hop: a tap just after still hops him (a hair late is not a flip)
+    b = fresh();
+    D.input('keydown', 'Space'); run(20, () => !b.on); run(0.08);
+    let vy = b.vy; tap();
+    out.late = { flip: b.flip, hop: b.since < 0.05, up: Math.round(b.vy - vy) };
+    // a tap with too little air left to go round: no flip; he hops as soon as he lands
+    b = fresh();
+    D.input('keydown', 'Space'); run(20, () => !b.on);
+    const r1 = R.roofs[1];
+    run(3, () => b.vy < 0 && b.y - 75 - r1.y < 60);
+    tap(); out.tooLate = { flip: b.flip, waits: b.buffer };
+    run(2, () => R.at === 1 || R.phase !== 'ride');
+    out.tooLate.hop = R.phase === 'ride' && !b.on && b.since < 0.05;
+    // with air to spare (a hop off the ramp's top), a tap flips him; he comes down on his wheels and the flip counts
+    b = fresh();
+    D.input('keydown', 'Space'); run(20, () => b.mid > r0.x1 - len + 40); tap(); run(2, () => !b.on); run(0.3);
+    const score = R.score; tap(); out.flip = { turning: b.flip > 0 };
+    run(3, () => !!b.on || R.phase !== 'ride');
+    Object.assign(out.flip, { ok: R.phase === 'ride' && !!b.on, points: R.score - score });
+    // a second tap while he turns stacks one more flip, with no air to spare: that one is his own risk
+    b = fresh();
+    D.input('keydown', 'Space'); run(1.5); tap(); run(0.3); tap(); const one = b.flip; run(0.1); tap();
+    out.greedy = { one: +one.toFixed(2), two: +b.flip.toFixed(2) };
+    run(3, () => R.phase !== 'ride'); out.greedy.end = R.end;
+    // a box ridden into costs him speed; one he comes down on squashes and costs nothing
+    b = fresh();
+    D.input('keydown', 'Space'); run(1.5);
+    R.roofs[0].boxes.push({ x: b.x + 300, name: 'box', hit: false });
+    v0 = b.v; run(1.5, () => R.roofs[0].boxes[0].hit);
+    out.smash = { v0: Math.round(v0), v1: Math.round(b.v), slowed: R.slowed };
+    b = fresh();
+    D.input('keydown', 'Space'); run(20, () => !b.on);
+    const r1b = R.roofs[1];
+    run(3, () => b.vy < 0 && b.y - 75 - r1b.y < 70);
+    r1b.boxes.push({ x: b.x + 30 + b.vx * 0.06, name: 'box', hit: false });
+    run(1, () => r1b.boxes[0].hit); run(0.05);
+    out.soft = { hit: r1b.boxes[0].hit, slowed: R.slowed, v: Math.round(b.on ? b.v : b.vx), left: Math.round(b.launch) };
+    // too slow for the gap ahead: the coach says so (an arrow points at the ramp)
+    b = fresh();
+    D.input('keydown', 'Space'); run(1); D.input('keyup', 'Space');
+    run(20, () => b.mid > r0.x1 - 700 || b.v < 1);
+    out.slow = { said: !!(R.told.slow || R.told.slow_go), v: Math.round(b.v) };
+    D.input('keyup', 'Space');
+    return out;
+  });
+  check('BIKE: GO held pedals him up to speed; let go, he rolls to a stop', r.go > 250 && r.stop === 0, { go: r.go, stop: r.stop });
+  check('BIKE: two fingers: GO held, HOP tapped hops him, and GO stays held', r.fingers.hop && r.fingers.v1 > r.fingers.v0 + 50, r.fingers);
+  check('BIKE: keys: SPACE held, UP tapped hops him, and SPACE stays held', r.keys.hop && r.keys.v1 > r.keys.v0 + 50, r.keys);
+  check('BIKE: a hop on a roof comes down with all its speed', r.keys.v0 >= r.keys.left - 1, r.keys);
+  check('BIKE: HOP on a ramp waits, and hops him off its top (big air)', r.ramp.waits && r.ramp.top, r.ramp);
+  check('BIKE: HOP just before the low ramp waits for its top too, and the big air lands on the next roof', r.low.before > 0 && r.low.waits && r.low.top && r.low.next, r.low);
+  check('BIKE: coming down level onto a steep ramp is clean, and keeps his speed', r.onRamp.ramp > 0 && r.onRamp.ok && r.onRamp.v >= 590, r.onRamp);
+  check('BIKE: a tap just after he leaves the top hops him, not flips', r.late.flip === 0 && r.late.hop && near(r.late.up, 260, 15), r.late);
+  check('BIKE: a tap too late to go round: no flip, a hop as he lands', r.tooLate.flip === 0 && r.tooLate.waits && r.tooLate.hop, r.tooLate);
+  check('BIKE: with air to spare a tap flips him, he lands, and the flip counts (+1 roof, +2 flip)', r.flip.turning && r.flip.ok && r.flip.points === 3, r.flip);
+  check('BIKE: a second tap while he turns stacks a flip, at his own risk (a short hop: he lands on his head)', r.greedy.one > 5 && r.greedy.two > r.greedy.one && r.greedy.end === 'landing', r.greedy);
+  check('BIKE: riding into a box costs speed', r.smash.v1 < r.smash.v0 * 0.6 && r.smash.slowed === 'box', r.smash);
+  check('BIKE: coming down on a box squashes it and costs nothing', r.soft.hit && !r.soft.slowed && r.soft.v >= r.soft.left * 0.85, r.soft);
+  check('BIKE: too slow for the gap: the coach says to hold GO or hop on the ramp', r.slow.said, r.slow);
+  await page.close();
+  return errors;
+}
+
 // ---------------------------------------------------------------- 5. difficulty: the picker, the levels that open it, the skill it gives, what ends a run
 async function tiers(browser) {
   console.log('difficulty');
@@ -437,7 +555,11 @@ async function tiers(browser) {
       return D.game.overlay === 'over' ? __ev('run_end').slice(-1)[0] : 'still going';
     };
     out.swim = run('swim', 4, (i) => { if (!i) { D.input('keydown'); D.input('keyup'); } }, 60);
-    out.bike = run('bike', 1, (i) => { if (!i) D.input('keydown'); }, 60);
+    const had = D.debug.SAVE.stats.bike_pts;
+    D.debug.SAVE.stats.bike_pts = 5 * 8 * 7;                 // LV 8: LEGEND open
+    // holds GO and taps HOP every half second, whatever is coming: a hop into a gap, or a flip that comes down crooked
+    out.bike = run('bike', 4, (i) => { if (!i) D.input('keydown'); else if (i % 5 === 0) { D.input('keydown', 'ArrowUp'); D.input('keyup', 'ArrowUp'); } }, 180);
+    D.debug.SAVE.stats.bike_pts = had;
     out.dive = run('dive', 2, (i) => { if (i === 8) D.input('keydown'); if (i === 9) D.input('keyup'); }, 20);
     out.wrestle = run('wrestle', 0, (i) => { if (!i) D.input('keydown'); }, 90);
     D.input('keyup');
@@ -467,7 +589,7 @@ async function tiers(browser) {
   check('RACE on LEGEND: Robo-Duck 16% faster', r.robo[1].every((t, i) => near(t, r.robo[0][i] * 0.84, 1e-9)), r.robo);
   const ended = (e, list) => e !== 'still going' && list.indexOf(e.end) >= 0;
   check('swim: run_end says which junk ended it (LEGEND asked for at LV 4: EXPERT played)', ended(r.swim, ['crate', 'pipe', 'tyre', 'bag', 'fish', 'jelly', 'anchor']) && r.swim.diff === 2, r.swim);
-  check('bike: a gap, a box or a landing', ended(r.bike, ['gap', 'noramp', 'box', 'landing', 'pigeon']) && r.bike.diff === 1, r.bike);
+  check('bike: a gap, a box, a tire or a landing', ended(r.bike, ['gap', 'noramp', 'box', 'tire', 'landing']) && r.bike.diff === 4, r.bike);
   check('dive: short, long, the rim, a gull or the ball', ended(r.dive, ['short', 'long', 'rim', 'gull', 'ball']), r.dive);
   check('wrestle: his move, and his style', ended(r.wrestle, ['lean', 'charge', 'double', 'slam', 'grab', 'trick', 'bounce']) && r.wrestle.foe === 'plain', r.wrestle);
   check('dive: the beach ball bounces him on, three times at most, never for ever', r.ball.phase !== 'fly' && r.ball.bounces >= 1 && r.ball.bounces <= 3, r.ball);
@@ -662,7 +784,7 @@ let PORT;
   const browser = await chromium.launch();
   const errors = [];
   try {
-    for (const part of (process.env.ONLY ? process.env.ONLY.split(",").map((n) => ({ goals, bread, gear, stats, tiers, dojos, bytebrew })[n]) : [goals, bread, gear, stats, tiers, dojos, bytebrew])) {
+    for (const part of (process.env.ONLY ? process.env.ONLY.split(",").map((n) => ({ goals, bread, gear, bike, stats, tiers, dojos, bytebrew })[n]) : [goals, bread, gear, bike, stats, tiers, dojos, bytebrew])) {
       const e = await part(browser);
       if (e.length) { fails++; console.log('  ERRORS IN THE PAGE:\n    ' + e.join('\n    ')); }
       errors.push(...e);

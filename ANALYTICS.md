@@ -51,11 +51,13 @@ Text values are single words: letters, digits, `_`, `+` and `-`. Yes and no are 
 | `screen` | A screen or panel opens | `name`: `home`, `shop`, `stats`, `train`, `settings`, `howto`, `daily`, `tiers` (the difficulty picker) |
 | `story` | The intro comic starts | `first` (1: before the first run, 0: watched again from SETTINGS) |
 | `lesson_done` | A game's first lesson is learned | `game`, `secs` (seconds played this visit) |
-| `run_start` | A run starts | `game`, `again` (the same game as the last run), `lv` (level in this game), `gear` (what the duck wears that helps, as `propeller+cape`), `day`, `t` (seconds into the visit), `diff` (the difficulty, below) |
+| `run_start` | A run starts | `game`, `again` (the same game as the last run), `lv` (level in this game), `gear` (what the duck wears that helps, as `propeller+cape`), `day`, `t` (seconds into the visit), `diff` (the difficulty, below), `dojo` (where the duck trains: `old`, `harbor`, `neon`, `gold`), `coach` (`old`, `captain`, `grande`, `ace`) |
 | `run_end` | A run ends, or the player quits it | `game`, `how` (`over`, `quit`), `score`, `best`, `new_best`, `secs` (run length), `bread` (found, with the gear bonus), `cont` (continued after an ad), `lv`, `fps` (frames per second: slow devices), `mouse` (played with a mouse), `diff`, `skill` (skill points the run gave: its points times the difficulty's x), `end` (what ended it, below; only when `how` is `over`), `foe` (in WRESTLE, the rival's style) |
 | `level_up` | A run levels the duck up in a game | `game`, `lv` |
 | `unlock` | A game opens | `game`, `day` |
-| `race_win` | Robo-Duck is beaten | `first`, `secs` |
+| `race_win` | A race is won | `first` (the first race won at all), `secs`, `dojo`, `first_here` (the first win at this dojo), `opened` (the dojo it opened) |
+| `dojo` | The duck goes to another dojo | `dojo`, `first` (his first visit), `day` |
+| `coach` | Another coach is picked | `coach`, `dojo` |
 | `earn` | An item is won by playing | `item` |
 | `shop` | An item is bought, worn, or refused | `item`, `act` (`buy`, `wear`, `cant`), `why` (`bread`: too dear, `need`: not won yet), `price`, `bread` (left) |
 | `perk_save` | The SNORKEL or the HELMET saves a run | `item` |
@@ -79,7 +81,7 @@ Robo-Duck faster; the swim, bike and dive legs of a race play the same on every 
 | Game | `end` |
 | --- | --- |
 | `swim` | The junk bonked into: `crate`, `pipe`, `tyre`, `bag`, `fish`, `jelly`, `anchor` |
-| `bike` | `gap` (fell between roofs), `noramp` (fell off a roof with no ramp), `box` (slowed by a box, then fell), `landing` (landed badly), `pigeon` (knocked by a pigeon, then fell or landed badly) |
+| `bike` | `gap` (fell between roofs), `noramp` (fell off a roof with no ramp), `box` (slowed by a box, then fell), `tire` (bumped by a rolling tire, then fell), `landing` (landed badly) |
 | `dive` | `short` (fell short of the ring), `long` (flew past it), `rim` (hit the ring's rim), `gull` (knocked back by a gull), `ball` (missed after a bounce off the beach ball) |
 | `wrestle` | The rival's move that put the duck out: `charge`, `double`, `slam`, `grab`, `trick`; or `lean` (leaned on while dug in), `bounce` (a shove that bounced back). `foe` is his style: `plain`, `heavy`, `fast`, `grabber`, `bully`, `sneaky`, `champ` |
 | `race` | `won` or `lost` |
@@ -95,6 +97,7 @@ Robo-Duck faster; the swim, bike and dive legs of a race play the same on every 
 | Which obstacles end runs? | `run_end` `end` by `game` and `score`: an obstacle that ends many short runs is too hard where it comes. In WRESTLE, `end` by `foe`. |
 | Do players pick harder difficulties? | `run_start` `diff` by `lv` and `game`; how often `screen` `tiers` leads to a run on a new `diff` |
 | Is a difficulty too hard? | `run_end` `score` and `secs` by `game` and `diff`; runs on a `diff` that stop soon after |
+| Do players go on to the next dojos, and which coach do they keep? | `race_win` `opened` and `dojo` `first` (how many open and visit each dojo, and on which `day`); `run_start` `dojo` and `coach`; `coach` events |
 | Where do they leave? | `session_end` `last`, and `runs` |
 | Do the daily rewards bring them back? | `daily_bread` by `step`; `goal_done` by `goal`; how many reach `goals_all` |
 | What do they want to buy? | `shop` `buy` by `item`; `cant` with `why` `bread` is an item wanted but too dear |

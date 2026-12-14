@@ -929,6 +929,17 @@ def make_moon():
     K.add(GROUP, 'ic_coach', img, 36, 40)
 
 
+def make_pad_icons():
+    """The bike's HOP button: an arrow up (its GO button has the play arrow)."""
+    def arrow(d):
+        shape(d, [(36, 4), (67, 37), (49, 37), (49, 68), (23, 68), (23, 37), (5, 37)], (255, 214, 64), w=6, amp=0.4)
+        stroke(d, [(36, 14), (55, 33)], 4, WHITE, amp=0.2)
+    img, d = canvas(72, 72)
+    with own_seed('ic_up'):
+        arrow(d)
+    K.add(GROUP, 'ic_up', img, 36, 38)
+
+
 def write_manifest(frames, files):
     path = os.path.join(K.OUT, 'more.js')
     data = dict(images=files, frames=frames, meta=META)
@@ -952,6 +963,7 @@ def main():
     make_wrestle_things()
     make_coaches()
     make_moon()
+    make_pad_icons()
     looks = make_dojos()
     frames, files = K.pack_group(GROUP)
     write_manifest(frames, dict(files, **looks))

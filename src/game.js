@@ -582,7 +582,7 @@
       const step = (h.ph - 330) / rows.length;
       rows.forEach((r, i) => {
         const y = top + 200 + i * step, ix = left + 90;
-        if (r[0] === 'ring') { D.spr('ring_back', ix, y + 6, 0.42); D.spr('ring_front', ix, y + 6, 0.42); } else D.spr(r[0], ix, y, r[2] || 0.8);
+        if (r[0] === 'ring') { D.spr('ring_back', ix, y + 6, 0.42); D.spr('ring_front', ix, y + 6, 0.42); } else D.spr(r[0], ix, y + (r[3] || 0), r[2] || 0.8);   // r[3]: lower it, for a drawing that stands on its foot
         D.text(r[1], left + 160, y, size, '#ffffff', 'left');
       });
       h.btns.forEach(drawBtn);
@@ -796,20 +796,26 @@
       after(0.36, b.on);
     } else b.on();
   }
-  D.input = function (type, x, y) {
+  // the game hears where it was pressed and by which finger (p: x, y, id), or which key (p: key)
+  D.input = function (type, x, y, id) {
     if (!G.started) return;
     if (AD.busy || G.lock > 0) {
       if ((type === 'up' || type === 'cancel') && G.pressed) { G.pressed.state = 'normal'; G.pressed = null; }
       return;
     }
-    if (G.mode === 'story') return D.story.input(type, x, y);
+    if (G.mode === 'story') return type === 'down2' || type === 'up2' ? undefined : D.story.input(type, x, y);
     const ui = G.overlay ? OVERLAYS[G.overlay] : PAGES[G.mode], btns = ui.btns, playing = G.mode === 'play' && !G.overlay;
+    const p = { x: x, y: y, id: id };
+    if (type === 'down2' || type === 'up2') {               // a second finger: only a game that takes two at once hears it
+      if (playing && game.multi) (type === 'down2' ? game.down : game.up)(p);
+      return;
+    }
     if (ui.u && typeof x === 'number') { x = ui.cx + (x - ui.cx) / ui.u; y = ui.cy + (y - ui.cy) / ui.u; }
     if (type === 'down') {
       for (let i = btns.length - 1; i >= 0; i--) {
         if (hit(btns[i], x, y)) { G.pressed = btns[i]; btns[i].state = 'pressed'; AU.play('pop'); return; }
       }
-      if (playing) game.down();
+      if (playing) game.down(p);
     } else if (type === 'move') {
       for (const b of btns) {
         if (b === G.pressed) b.state = hit(b, x, y) ? 'pressed' : 'normal';
@@ -824,16 +830,16 @@
         if (inside) click(b);
         return;
       }
-      if (playing) game.up();
+      if (playing) game.up(p);
     } else if (type === 'keydown') {
-      if (playing) game.down();
+      if (playing) game.down({ key: x || '' });
       else if (G.mode === 'home' && !G.overlay) click(home.btns[0]);
       else if (G.mode === 'train' && !G.overlay) startRun();
       else if (G.overlay === 'over') click(over.btns[over.btns.length - 2]);
       else if (G.overlay === 'pause') closePause();
       else if (G.overlay && OVERLAYS[G.overlay].onKey) OVERLAYS[G.overlay].onKey();
     } else if (type === 'keyup') {
-      if (playing) game.up();
+      if (playing) game.up({ key: x || '' });
     } else if (type === 'escape') {
       if (G.mode === 'play') { if (G.overlay === 'pause') closePause(); else if (!G.overlay) openPause(); }
       else if (G.overlay) G.overlay = null;

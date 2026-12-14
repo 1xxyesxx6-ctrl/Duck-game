@@ -32,21 +32,29 @@
   };
 
   // ------------------------------------------------------------------ input
+  // ptr: the first finger (or the mouse). More fingers while it is down come as down2 / up2, with their own id: the
+  // bike's GO and HOP can be held at once
   D.ptr = { x: 0, y: 0, down: false, mouse: false, id: -1 };
-  const emit = (type, a, b) => { if (D.input) D.input(type, a, b); };
+  const more = new Set();
+  const emit = (type, a, b, c) => { if (D.input) D.input(type, a, b, c); };
   function toLogical(e) {
     const r = cv.getBoundingClientRect();
     return [((e.clientX - r.left) / r.width) * D.W, ((e.clientY - r.top) / r.height) * D.H];
   }
   cv.addEventListener('pointerdown', (e) => {
     e.preventDefault();
-    if (D.ptr.down && e.pointerId !== D.ptr.id) return;
+    if (D.ptr.down && e.pointerId !== D.ptr.id) {
+      const p = toLogical(e);
+      more.add(e.pointerId);
+      try { cv.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      return emit('down2', p[0], p[1], e.pointerId);
+    }
     const p = toLogical(e);
     D.ptr.x = p[0]; D.ptr.y = p[1];
     D.ptr.down = true; D.ptr.id = e.pointerId; D.ptr.mouse = e.pointerType === 'mouse';
     try { cv.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
     D.audio.unlock();
-    emit('down', p[0], p[1]);
+    emit('down', p[0], p[1], e.pointerId);
   }, { passive: false });
   cv.addEventListener('pointermove', (e) => {
     if (D.ptr.down && e.pointerId !== D.ptr.id) return;
@@ -56,15 +64,16 @@
     emit('move', p[0], p[1]);
   });
   const up = (e) => {
+    if (more.delete(e.pointerId)) { const p = toLogical(e); return emit('up2', p[0], p[1], e.pointerId); }
     if (!D.ptr.down || e.pointerId !== D.ptr.id) return;
     const p = toLogical(e);
     D.ptr.x = p[0]; D.ptr.y = p[1]; D.ptr.down = false; D.ptr.id = -1;
-    emit(e.type === 'pointercancel' ? 'cancel' : 'up', p[0], p[1]);
+    emit(e.type === 'pointercancel' ? 'cancel' : 'up', p[0], p[1], e.pointerId);
   };
   cv.addEventListener('pointerup', up);
   cv.addEventListener('pointercancel', up);
   cv.addEventListener('contextmenu', (e) => e.preventDefault());
-  const ACTION_KEYS = { Space: 1, Enter: 1, ArrowUp: 1, KeyW: 1 };
+  const ACTION_KEYS = { Space: 1, Enter: 1, ArrowUp: 1, KeyW: 1, ArrowRight: 1, KeyD: 1 };    // the bike: up and W hop, the rest go
   window.addEventListener('keydown', (e) => {
     if (ACTION_KEYS[e.code]) {
       e.preventDefault();

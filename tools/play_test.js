@@ -2,12 +2,14 @@
 /* Duck Dunk Diving - plays the game in a headless browser, in real time, with uneven frames (screens never draw evenly
    long frames, and a robot player at exactly 1/60 s once hid a bug that killed every bike run).
 
-   node tools/play_test.js [race|wrestle|bike|swim|dive|lessons|all] [--shots DIR] [--runs N] [--size WxH] [--quit N] [--secs S] [--tier T]
+   node tools/play_test.js [race|wrestle|bike|swim|dive|lessons|all] [--shots DIR] [--runs N] [--size WxH] [--quit N] [--secs S] [--tier T] [--dojo ID]
 
    --quit: the wrestling robot stands still after this many ring-outs (3), to be pushed out
    --react MIN,MAX: how soon the wrestling robot reacts, in s (0.12,0.28; a person: about 0.22,0.42)
    --secs: how long a lesson's robot may play (120), the CONTINUE included
    --tier: the difficulty to play, 0 (NORMAL, the default) to 4 (LEGEND); the duck gets the level that opens it
+   --flip: how often the bike robot flips off a ramp (0.3); --hoperr: how far off its hops may be, in s (0.12)
+   --dojo: the race is run at this dojo (old, harbor, neon, gold), the races before it won
 
    Runs take turns at 1280x720 and 390x844 (a phone), unless --size names one.
 
@@ -20,7 +22,7 @@ const ROOT = path.join(__dirname, '..');
 const args = process.argv.slice(2), what = args.find((a) => !a.startsWith('--')) || 'all';
 const opt = (k, d) => { const i = args.indexOf('--' + k); return i >= 0 ? args[i + 1] : d; };
 const SHOTS = opt('shots', null), RUNS = +opt('runs', 1), SIZE = opt('size', null), QUIT = +opt('quit', 3), REACT = opt('react', '0.12,0.28').split(',').map(Number);
-const TIER = +opt('tier', 0);
+const TIER = +opt('tier', 0), DOJO = opt('dojo', null);     // --dojo harbor: race there (the dojos before it won)
 const sizeOf = (n) => (SIZE ? SIZE.split('x').map(Number) : n % 2 ? [390, 844] : [1280, 720]);
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png' };
 
@@ -68,10 +70,41 @@ async function onTier(page, id) {
   }, [id, TIER]);
 }
 
+// the bike robot, for the lesson and the race's bike leg: GO held all the time (it never turns him over), HOP when a box or
+// a tyre ahead is where a hop's top clears it (off by up to window.__botHopErr s, at random), and now and then a flip fresh
+// off a ramp (window.__botFlip: how often). go(on), hop(): its presses; st: what it keeps between frames
+const BIKE_THINK = `(D, R, go, hop, st) => {
+  const b = R.bike;
+  go(R.phase === 'ride' || R.phase === 'ready');
+  if (R.phase !== 'ride') return;
+  if (b.on) {
+    st.air = false;
+    const v = Math.max(b.v, 1), top = 520 / 950;
+    let when = Infinity, next = null;
+    for (const r of [b.on]) {                    // what is on its own roof (not what it sees across the gap)
+      for (const o of r.boxes) if (!o.hit && !o.over && o.x > b.x && (o.x - b.x - 30) / v < when) { when = (o.x - b.x - 30) / v; next = o; }
+      const t = r.tyre;
+      if (t && t.go && !t.fall && !t.hit && !t.over && t.x > b.x && (t.x - b.x) / (v - t.v) < when) { when = (t.x - b.x) / (v - t.v); next = t; }
+    }
+    // now and then (__botMiss) it does not see one coming, and goes through it
+    st.seen = st.seen || new WeakMap();
+    if (next && !st.seen.has(next)) st.seen.set(next, Math.random() >= (window.__botMiss || 0));
+    if (when - top <= (st.err || 0) && st.seen.get(next)) { hop(); st.err = (Math.random() - 0.5) * (window.__botHopErr || 0); return; }
+    // too slow for the gap ahead, or now and then for big air: a tap on the ramp (he hops at its top). At a roof that just
+    // ends: a hop near the edge
+    const r = b.on, n = R.roofs.find((o) => o.i === r.i + 1), ramp = r.ramp >= 0 && b.mid > r.x1 - D.A.meta.bike.ramps[r.ramp][0];
+    if (st.ramp !== r.i && ramp) { st.ramp = r.i; if (n && b.v < n.need * 1.04 || Math.random() < (window.__botBig || 0)) { st.big = true; hop(); } }
+    if (n && r.ramp < 0 && b.v < n.need * 1.04 && b.mid > r.x1 - 60 - b.v * (st.err2 || 0)) { hop(); st.err2 = Math.random() * (window.__botHopErr || 0); }
+  } else {
+    if (!st.air) { st.air = true; st.flip = b.since > 1 && b.vy > 300 && Math.random() < (window.__botFlip || 0); if (st.big) { st.flip = Math.random() < (window.__botFlip || 0) * 2; st.big = false; } }
+    if (st.flip && b.air > 0.2) { hop(); st.flip = false; }
+  }
+}`;
+
 // the robot player for the race, run in the page on every frame
-const RACE_BOT = () => {
+const RACE_BOT = (bikeSrc) => {
   const D = window.DDD, R = D.debug.R, race = D.games.find((g) => g.id === 'race'), S = race.test.S;
-  const dive = D.games.find((g) => g.id === 'dive').test;
+  const dive = D.games.find((g) => g.id === 'dive').test, bikeThink = eval(bikeSrc), bst = {};
   let held = false, log = [], lastLeg = -1, lastPhase = '';
   const press = (on) => { if (on !== held) { held = on; D.input(on ? 'keydown' : 'keyup'); } };
   function think() {
@@ -84,8 +117,7 @@ const RACE_BOT = () => {
       const want = o ? o.lane : 0;
       press(d.y + d.vy * 0.12 > want + 6);
     } else if (id === 'bike') {
-      if (R.phase === 'ready') return press(!held);
-      press(!!R.bike.on);                                    // pedal on the roofs, let go in the air
+      bikeThink(D, R, press, () => { D.input('keydown', 'ArrowUp'); D.input('keyup', 'ArrowUp'); }, bst);
     } else {
       if (R.phase === 'aim') {
         const ring = R.ring, at = ring.base + ring.amp * Math.sin((R.time + 1.45) * ring.spd + ring.ph);
@@ -136,8 +168,8 @@ const WRESTLE_BOT = ([photo, rmin, rmax]) => {
 // the robot player for the three lessons on their own, run in the page on every frame: the race robot's ways (swim to the
 // bread's lane, pedal on the roofs and let go in the air, aim for where the ring will be), plus what the lessons have
 // further on. window.__botAim: how far off its jumps are (0: right on the ring)
-const LESSON_BOT = (id) => {
-  const D = window.DDD, R = D.debug.R, dive = D.games.find((g) => g.id === 'dive').test;
+const LESSON_BOT = ([id, bikeSrc]) => {
+  const D = window.DDD, R = D.debug.R, dive = D.games.find((g) => g.id === 'dive').test, bikeThink = eval(bikeSrc), bst = {};
   let held = false;
   const press = (on) => { if (on !== held) { held = on; D.input(on ? 'keydown' : 'keyup'); } };
   function think() {
@@ -148,8 +180,7 @@ const LESSON_BOT = (id) => {
       const d = R.duck, o = R.junk.find((q) => !q.passed && q.x > d.x - 60), want = o ? o.lane : 0;
       press(d.y + d.vy * 0.12 > want + 6);
     } else if (id === 'bike') {
-      if (R.phase === 'ready') return press(!held);
-      press(R.phase === 'ride' && !!R.bike.on);
+      bikeThink(D, R, press, () => { D.input('keydown', 'ArrowUp'); D.input('keyup', 'ArrowUp'); }, bst);
     } else {
       if (R.phase === 'aim') {
         // where the ring will be when he comes down: after the charge (up to the power it takes) and the flight
@@ -171,7 +202,10 @@ const LESSON_BOT = (id) => {
 };
 // moments to photograph, the first time each comes (checked in the page every few frames)
 const MOMENTS = {
-  bike: { box: '(DDD.debug.SAVE.stats.boxes || 0) > (window.__n0.boxes || 0)', pigeon: '(DDD.debug.SAVE.stats.pigeons || 0) > (window.__n0.pigeons || 0)',
+  bike: { box: '(DDD.debug.SAVE.stats.boxes || 0) > (window.__n0.boxes || 0)', over: '(DDD.debug.SAVE.stats.hops || 0) > (window.__n0.hops || 0)',
+    hop: "(() => { const R = DDD.debug.R, b = R.bike; return R.phase === 'ride' && !b.on && b.since > 0.25 && b.since < 0.4; })()",
+    tire: "DDD.debug.R.roofs.some((r) => r.tyre && r.tyre.go && !r.tyre.fall && Math.abs(r.tyre.x - DDD.debug.R.bike.x) < 420)",
+    flip: "(() => { const b = DDD.debug.R.bike; return !b.on && b.flip > 2 && b.flip < 4; })()",
     flat: "(() => { const R = DDD.debug.R, r = R.roofs.find((o) => o.i === R.at); return R.phase === 'ride' && !R.bike.on && r && r.ramp < 0; })()",
     birds: "DDD.debug.R.roofs.some((r) => r.birds.some((o) => o.fly && o.t > 0) && Math.abs(r.x0 - DDD.debug.R.bike.x) < 600)",
     crash: "DDD.debug.R.phase === 'crash' && DDD.debug.R.pt > 0.25" },
@@ -201,7 +235,8 @@ async function lessonRun(browser, id, w, h, n, secs) {
   const { page, errors } = await open(browser, w, h, true);
   await onTier(page, id);
   await page.evaluate((g) => { window.__n0 = Object.assign({}, DDD.debug.SAVE.stats); DDD.debug.startRun(g); }, id);
-  await page.evaluate(LESSON_BOT, id);
+  await page.evaluate(([f, e]) => { window.__botFlip = f; window.__botHopErr = e; }, [+opt('flip', 0.3), +opt('hoperr', 0.12)]);
+  await page.evaluate(LESSON_BOT, [id, BIKE_THINK]);
   const t0 = Date.now(), overs = [], seen = {}, moments = MOMENTS[id] || {};
   for (;;) {
     const st = await page.evaluate((m) => { const out = { ov: DDD.game.overlay, score: DDD.debug.R.score, phase: DDD.debug.R.phase, hit: [] };
@@ -246,10 +281,19 @@ async function shot(page, name) {
 async function raceRun(browser, w, h, n) {
   const { page, errors } = await open(browser, w, h, true);
   await page.evaluate(() => DDD.debug.setMode('train'));
+  if (DOJO) {
+    await page.evaluate((id) => {
+      const DJ = DDD.dojos, S = DDD.debug.SAVE, to = DJ.DOJOS.find((d) => d.id === id);
+      for (const d of DJ.DOJOS) { if (d === to) break; S.stats[DJ.winsKey(d)] = 1; S.stats.race_wins = (S.stats.race_wins || 0) + 1; }
+      S.told.race_end = true;
+      DJ.travel(to);
+    }, DOJO);
+    await page.waitForTimeout(600);
+  }
   await shot(page, `train_${w}x${h}`);
   await onTier(page, 'race');
   await page.evaluate(() => DDD.debug.startRun('race'));
-  await page.evaluate(RACE_BOT);
+  await page.evaluate(RACE_BOT, BIKE_THINK);
   const t0 = Date.now(), seen = {};
   for (;;) {
     const st = await page.evaluate(() => { const S = DDD.games.find((g) => g.id === 'race').test.S; return { leg: S.leg, phase: S.phase, mode: DDD.game.mode, ov: DDD.game.overlay, rp: DDD.debug.R.phase, si: DDD.story.i }; });
