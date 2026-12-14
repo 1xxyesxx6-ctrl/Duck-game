@@ -55,12 +55,15 @@ The repository is ready and Claude Code is set up on the PC.
 - [ ] **M0.2 Start `game/`.** Sonnet. Medium. Plan first.
   Vite, TypeScript (strict), Phaser 4, Preact and signals, Vitest, Playwright, ESLint, Prettier, with exact versions
   (`ARCHITECTURE.md`, section 1). Scripts: `dev`, `build`, `preview`, `test`, `e2e`, `lint`, `typecheck`, `balance`,
-  `size`, `art`. Done when: `npm run dev` shows a Phaser scene with an HTML button over it, and every script runs.
+  `art`. Done when: `npm run dev` shows a Phaser scene with an HTML button over it, and every script runs.
 - [ ] **M0.3 The lint rule for pure code.** Sonnet. Small.
   `sports/*/rules.ts`, `sports/common/` and `systems/` may not import Phaser, Preact or browser globals, or use
   `Math.random`, `Date` or `performance.now`. Done when: a test file that breaks the rule fails lint.
 - [ ] **M0.4 Checks on GitHub (optional).** Haiku. Small.
   A GitHub Actions workflow running lint, typecheck, tests and build on each push.
+- [ ] **M0.5 The phone apps.** Sonnet. Small.
+  Capacitor with Android and iOS projects in `game/`. Done when: the empty game runs on an Android phone or emulator
+  (checked by you).
 
 ## M1. The core
 
@@ -76,7 +79,8 @@ Everything the sports and menus stand on.
   The state shape, version 1, the migrations list, saving 2 s after a change and when hidden, the last good copy.
   Done when: tests save, load, migrate a made-up version 0, and recover from a broken save.
 - [ ] **M1.4 The platform layer.** Sonnet. Medium.
-  `platform/local.ts` and `platform/crazygames.ts` (`ARCHITECTURE.md`, 10). Done when: locally a rewarded ad shows the
+  `platform/local.ts`, `platform/crazygames.ts` and `platform/capacitor.ts` with a fake ad until M10.9
+  (`ARCHITECTURE.md`, 10). Done when: locally a rewarded ad shows the
   fake panel and resolves true; on CrazyGames' QA tool the SDK initialises (checked by you).
 - [ ] **M1.5 Art into the game.** Sonnet. Medium.
   `art/pack.py`: turns the demo's sheets and `manifest.js` frames (`[sheet, x, y, w, h, anchor x, anchor y]`) into
@@ -193,10 +197,16 @@ What makes people come back. **Gate: a 5-minute session has a start, a middle an
 - [ ] **M10.4 Music.** You and Sonnet. Medium. A loop per place, licensed or made for the game.
 - [ ] **M10.5 Play stats.** Sonnet. Medium. Decide ByteBrew or CrazyGames' numbers only (`PLAN.md`, decisions), then
   the events in `GAME-DESIGN.md` 17.
-- [ ] **M10.6 Performance and size.** Sonnet. Medium. The budgets in `ARCHITECTURE.md` 13, on a real phone.
+- [ ] **M10.6 Performance.** Sonnet. Medium. The budgets in `ARCHITECTURE.md` 13, on a real phone.
 - [ ] **M10.7 CrazyGames checks.** You and Sonnet. Small. Every requirement checked on the live docs, the QA tool,
   thumbnail and cover in the sizes the portal asks for.
 - [ ] **M10.8 Submit to Basic Launch.** You.
+- [ ] **M10.9 Phone ads and purchases.** Sonnet. Medium. Ask the advisor.
+  The ad network's plugin (`PLAN.md`, open decisions), consent forms, banners, "no ads". Done when: test ads play on
+  an Android phone, and "no ads" stops midgame ads and banners.
+- [ ] **M10.10 Store releases.** You and Sonnet. Medium.
+  Google Play and Apple developer accounts, store pages, privacy labels, app icons and screenshots. Google Play asks new
+  personal accounts for a closed test before the first release: check its current rules. The iOS build needs a Mac.
 
 ## M11. VERSUS
 

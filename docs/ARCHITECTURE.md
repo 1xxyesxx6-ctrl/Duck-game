@@ -7,7 +7,8 @@ Planned 14 December 2026. Nothing here is built yet. `GAME-DESIGN.md` says what 
 | Part | Choice | Why |
 | --- | --- | --- |
 | Language | **TypeScript**, strict | The remake is far bigger than the demo (career, skill tree, dojo, wild gear, later a server). Types catch mistakes before they run, which matters most when an AI writes much of the code. The game rules can be shared with a server later |
-| Build | **Vite** | Fast dev server, a small static build that uploads to CrazyGames as it is |
+| Build | **Vite** | Fast dev server, a static build that uploads to CrazyGames as it is |
+| Phone apps | **Capacitor** | Wraps the same build as Android and iOS apps, with plugins for ads and purchases. Claude can still run and test everything in a browser |
 | Sports and scenes | **Phaser 4** (pinned to an exact version) | A mature web game engine: scenes, sprites and atlases, input, scaling to any screen, tweens, particles, cameras, sound. The demo wrote all of that by hand |
 | Menus and HUD | **HTML and CSS with Preact** (and `@preact/signals`) | Menus (career map, skill tree, closet, dojo panels, shop, settings) are far easier to lay out, scroll and make readable in HTML than drawn on a canvas, and stay crisp on any screen |
 | Tests | **Vitest** (rules, systems, bots), **Playwright** (the game in a browser) | The rules run without a browser, so thousands of bot runs take seconds |
@@ -55,7 +56,7 @@ with each other and a save that must never break; types and tests pay for themse
       scenes/             Phaser scenes: Boot, Intro, Dojo (the home), Sport (hosts a sport's view), Story
       ui/                 Preact screens and parts: home, tabs, career map, results, skill tree, closet, dojo, settings
       audio/              sound effects (ported from the demo's synth) and music
-      platform/           the platform layer: CrazyGames, local (fake ads), later others
+      platform/           the platform layer: CrazyGames, phones (Capacitor), local (fake ads)
       analytics/          the play-stats layer
     tests/
       unit/               systems and data
@@ -63,7 +64,6 @@ with each other and a save that must never break; types and tests pay for themse
       e2e/                Playwright: the game in a browser
     tools/
       balance.ts          plays every event with bots, prints star rates
-      size.ts             checks the build against the size budget
   server/                 later (M11): the online wrestling server
 ```
 
@@ -196,12 +196,16 @@ export interface Platform {
   load(key: string): Promise<string | null>; save(key: string, value: string): Promise<void>;
   user(): Promise<{ name: string } | null>;
   onMute(fn: (muted: boolean) => void): void;
+  bannerAd(show: boolean): void;       // phones only; a no-op elsewhere
+  buy(id: string): Promise<boolean>;   // phones only: in-app purchases ("no ads")
   // M11: rooms and invite links
 }
 ```
 
 - **crazygames.ts:** SDK v3 (`await window.CrazyGames.SDK.init()`), loading and gameplay events, ads (sound muted
   during ads), the data module, the user, mute.
+- **capacitor.ts:** phones. Ads through the ad network's plugin (`PLAN.md`, open decisions), the consent form in the
+  EEA and UK, Apple's tracking prompt on iOS, saves on the device, purchases.
 - **local.ts:** for development: a fake ad (a 2-second panel), browser storage.
 - Other portals can be added later as one more file.
 
@@ -222,18 +226,19 @@ export interface Platform {
 | Balance | Every event, played 200 times by bots at skill 0.3, 0.6 and 0.9: the 1-star rate for 0.3 is at least 70%, the 3-star rate for 0.9 is 40 to 80% | `npm run balance` |
 | Save | Every old save version loads; a broken save falls back | `npm test` |
 | Browser | Boot, intro, tutorial, home, one event of each sport, at 1280×720 and 390×844, with no errors in the console | `npm run e2e` |
-| Size | The build stays under its budget | `npm run size` |
 
 ## 13. Budgets
 
-- First download under **5 MB**; the whole game under **20 MB** (CrazyGames allows 50 MB first, 250 MB in all).
+- No download size limit for now (owner, 14 Dec 2026). Stay within the stores' and CrazyGames' own limits.
 - 60 frames a second on a mid-range phone; never under 30.
 - Boot to the first screen in under 5 seconds on a mid-range phone.
 
 ## 14. Build and release
 
 - `npm run build` writes `game/dist/`: a static site, zipped for CrazyGames' upload.
-- A build is releasable when lint, types, tests, the browser tests and the size check all pass.
+- `npx cap sync` copies it into `game/android/` and `game/ios/`. Android Studio builds the Android app; the iOS app
+  needs a Mac with Xcode.
+- A build is releasable when lint, types, tests, and the browser tests all pass.
 - Optional: a GitHub Actions workflow running the same checks on each push.
 
 ## 15. Online play (M11), a sketch

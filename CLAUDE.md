@@ -30,7 +30,7 @@ Read the sections a task names, not every document every time.
 
 - `demo/`: the demo, a reference only. **Never edit it** after task M0.1 moves it there. (Before M0.1 its files are at
   the repository root: `index.html`, `src/`, `assets/`, `tools/`.)
-- `game/`: the remake (Vite, TypeScript, Phaser 4, Preact). Created in M0.2.
+- `game/`: the remake (Vite, TypeScript, Phaser 4, Preact, Capacitor). Created in M0.2.
 - `art/`: the Python art kit, hand-drawn PNGs, and `pack.py`, which builds the game's atlases.
 - `docs/playtests/`: playtest notes.
 
@@ -41,7 +41,8 @@ Read the sections a task names, not every document every time.
 - `npm run e2e`: the browser tests, when screens change.
 - `npm run balance`: bots play every event and print star rates.
 - `npm run art`: rebuild the atlases (needs Python 3, Pillow, NumPy).
-- `npm run build`, `npm run size`: a release build and its size check.
+- `npm run build`: a release build.
+- `npx cap sync`, then `npx cap open android`: the phone app (from M0.5).
 
 ## Rules
 

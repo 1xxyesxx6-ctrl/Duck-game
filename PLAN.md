@@ -6,7 +6,9 @@ Updated 14 December 2026. **Start here.** Nothing of the remake is built yet; th
 
 The demo in this repository proved the idea: a duck, dumped for a Robo-Duck, trains at a run-down dojo, in quick
 one-button sports. It is too simple, its runs all feel the same, and nothing pulls a player back. The remake rebuilds
-it from scratch as a game of **five-minute sessions that lasts for hours**:
+it from scratch as a game of **five-minute sessions that lasts for hours**: an addictive, quick-hit phone game that
+earns from ads, on **Google Play, the App Store and the web** (CrazyGames), from one code base.
+
 
 - **A proper front door:** an intro under 20 seconds that turns into a tutorial under a minute, then the home screen.
 - **Better sports:** DIVE (trick diving), SWIM (breath and speed), BIKE (rooftop tricks), WRESTLE (the same moves for
@@ -39,7 +41,7 @@ Locally, in Claude Code on the owner's PC:
 - **Haiku does the small jobs**, through the `haiku-helper` agent.
 
 The stack: **TypeScript, Vite, Phaser 4** for the sports and scenes, **HTML and CSS with Preact** for the menus,
-**Vitest and Playwright** for tests. The sports' rules are pure and deterministic, so bots can play thousands of runs to
+**Capacitor** for the Android and iOS apps, **Vitest and Playwright** for tests. The sports' rules are pure and deterministic, so bots can play thousands of runs to
 tune them, runs can be replayed, and the online server can reuse them.
 
 ## Milestones
@@ -56,7 +58,7 @@ tune them, runs can be replayed, and the online server can reuse them.
 | M7 | The loops: career, levels, skill tree, dojo, daily, closet | **Gate:** a 5-minute session has a reason to come back |
 | M8 | Wild gear, easter eggs, the collection book | Six pieces, six eggs |
 | M9 | The front door and the story | **Gate:** a new player plays within 20 seconds |
-| M10 | Content, hand-drawn art, music, play stats, launch | Submitted to CrazyGames' Basic Launch |
+| M10 | Content, art, music, phone ads, stores, launch | On Google Play, the App Store and CrazyGames |
 | M11 | VERSUS | Real players wrestle each other |
 
 ## Decisions
@@ -73,6 +75,9 @@ tune them, runs can be replayed, and the online server can reuse them.
 | Clothes are looks only; power comes from the skill tree; wild gear changes a sport but stays out of career events | 14 Dec 2026 |
 | Easter egg gear in the game's own designs, not lookalikes of other games' or films' characters | 14 Dec 2026 |
 | VERSUS after launch | 14 Dec 2026 |
+| An addictive, quick-hit game that earns from ads | 14 Dec 2026 |
+| Ships to Google Play, the App Store and the web, from one code base: Phaser 4 + Capacitor | 14 Dec 2026 |
+| No download size limit for now | 14 Dec 2026 |
 
 ### Open
 
@@ -84,6 +89,9 @@ tune them, runs can be replayed, and the online server can reuse them.
 | The name | Keep "Duck Dunk Diving", or a name for a game of many sports. The name and thumbnail decide how often players click | M10 |
 | Play stats | ByteBrew (built in the demo) or CrazyGames' numbers only | M10 |
 | The online server | Colyseus or Cloudflare Durable Objects | M11 |
+| The ad network on phones | AppLovin MAX or AdMob, through a Capacitor plugin | M10 |
+| Who the game is for | 13 and up: games for children have strict ad rules on both stores | M7 |
+| A paid "no ads" | Offer it on phones: it removes midgame ads and banners; rewarded ads stay | M10 |
 | A `main` branch | Make `main` the default branch | M0 |
 
 ## The demo today

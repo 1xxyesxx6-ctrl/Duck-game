@@ -39,7 +39,8 @@ Git is better: Claude Code commits each task, and you can push back to GitHub.
 3. **Python 3** and the art kit's two libraries: `pip install pillow numpy`.
 4. **Claude Code**, from Anthropic's install page, and sign in. The advisor (step 4) works with an Anthropic account
    or API key; it does not work through Amazon Bedrock, Google Cloud's Agent Platform or Microsoft Foundry.
-5. Optional, to run the demo's tests: `npm install playwright` in the demo's folder.
+5. For the phone apps (from M0.5): **Android Studio**. For the iPhone app, a Mac with **Xcode**.
+6. Optional, to run the demo's tests: `npm install playwright` in the demo's folder.
 
 ## 4. Set up the models
 

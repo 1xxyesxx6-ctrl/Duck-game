@@ -22,6 +22,8 @@ Every feature is checked against these. They are proposed; the owner confirms th
    back.
 4. **Funny and warm.** The flat MS Paint look, slapstick, judges holding up cards, a duck with a story.
 5. **Fair.** Power comes from skill and the skill tree. Ads give time, trials and doubles, never wins.
+6. **Quick hits.** A reward within 10 seconds of opening, something earned every run, something new every minute or
+   two. Big sounds, flashes and numbers for every win.
 
 ## 3. Why the demo's sports fall short, and the fix
 
@@ -373,7 +375,8 @@ To be checked and tuned in an economy sheet (`BUILD-PLAN.md`, M7) and by the bot
 
 ## 12. Ads
 
-All ads go through the CrazyGames SDK. Rewarded ads are always the player's choice and always give what they say.
+Ads are the game's income. They go through the platform layer: CrazyGames' SDK on the web, an ad network on phones.
+Rewarded ads are always the player's choice and always give what they say.
 
 | Rewarded ad | Gives |
 | --- | --- |
@@ -384,6 +387,10 @@ All ads go through the CrazyGames SDK. Rewarded ads are always the player's choi
 
 **Midgame ads** play only between runs, on the way back to the home screen, never in the first 3 minutes of a first
 visit and never during the tutorial. Nothing needed to progress sits behind an ad.
+
+**On phones:** a banner on menu screens, never over a run; a paid "no ads" removes midgame ads and banners, and
+rewarded ads stay. Store rules: Google Play bans ads that pop up during play or unexpectedly, and games for children
+may only use certified ad networks.
 
 ## 13. The front door
 
