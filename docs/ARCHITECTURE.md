@@ -129,7 +129,8 @@ replayed exactly (ghost races); and the server in M11 runs the same WRESTLE rule
 - Every table lives in `src/data/` as typed TypeScript: places, events, skills, clothes, wild gear, dojo stations,
   economy numbers, missions, easter eggs, story scenes, strings.
 - Ids are short, stable strings (`dive_p1_e1`, `space_suit`). Never reuse or rename an id that a save may hold.
-- All text shown to players is in `data/strings.ts`, by key, in English. Other languages can be added later without
+- All text shown to players is in strings files, by key (`RULEBOOK.md` 4, rule 5), in English. Other languages can
+  be added later without
   touching code.
 - A test checks every table: ids unique, references valid (an event's sport exists), numbers in range.
 
@@ -179,7 +180,7 @@ These go into `CLAUDE.md` too.
 1. Rules (`sports/*/rules.ts`) and systems (`systems/`) import nothing from Phaser, Preact or the browser, and never use
    `Math.random`, `Date` or `performance.now`. Lint enforces it.
 2. Every number a designer may want to change is in `tune.ts` or `data/`, not in the middle of code.
-3. All player-facing text is in `data/strings.ts`.
+3. All player-facing text is in strings files (`RULEBOOK.md` 4, rule 5).
 4. No file over about 400 lines; split it.
 5. Changing the save's shape means a migration and a test, always.
 6. No file in `demo/` changes after M0.1.
@@ -237,7 +238,7 @@ export interface Platform {
 
 - `npm run build` writes `game/dist/`: a static site, zipped for CrazyGames' upload.
 - `npx cap sync` copies it into `game/android/` and `game/ios/`. Android Studio builds the Android app; the iOS app
-  needs a Mac with Xcode.
+  needs Xcode, on a Mac or on GitHub's macOS runners (`RULEBOOK.md` 11).
 - A build is releasable when lint, types, tests, and the browser tests all pass.
 - Optional: a GitHub Actions workflow running the same checks on each push.
 

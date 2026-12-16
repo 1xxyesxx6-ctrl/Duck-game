@@ -27,7 +27,7 @@ Task tags:
 3. Write the code and its tests.
 4. Done means: `npm run lint`, `npm run typecheck` and `npm test` pass; `npm run e2e` passes when screens changed; the
    task's own "done when" holds.
-5. One commit per task, its message starting with the task id (`M2.1 DIVE rules`). Tick the task.
+5. One branch and one PR per task, titled with the task id (`M2.1 DIVE rules`), as in `RULEBOOK.md` 8. Tick the task.
 
 ## The sport checklist
 
@@ -59,8 +59,9 @@ The repository is ready and Claude Code is set up on the PC.
 - [ ] **M0.3 The lint rule for pure code.** Sonnet. Small.
   `sports/*/rules.ts`, `sports/common/` and `systems/` may not import Phaser, Preact or browser globals, or use
   `Math.random`, `Date` or `performance.now`. Done when: a test file that breaks the rule fails lint.
-- [ ] **M0.4 Checks on GitHub (optional).** Haiku. Small.
-  A GitHub Actions workflow running lint, typecheck, tests and build on each push.
+- [ ] **M0.4 GitHub setup.** Sonnet. Medium. You make `main` the default branch first.
+  Everything in `RULEBOOK.md` 10: the ruleset, workflows, labels, milestones, board, issue forms, PR template,
+  Dependabot, the Claude workflows. Done when: a test PR shows every check, a preview link and an APK.
 - [ ] **M0.5 The phone apps.** Sonnet. Small.
   Capacitor with Android and iOS projects in `game/`. Done when: the empty game runs on an Android phone or emulator
   (checked by you).
@@ -206,7 +207,7 @@ What makes people come back. **Gate: a 5-minute session has a start, a middle an
   an Android phone, and "no ads" stops midgame ads and banners.
 - [ ] **M10.10 Store releases.** You and Sonnet. Medium.
   Google Play and Apple developer accounts, store pages, privacy labels, app icons and screenshots. Google Play asks new
-  personal accounts for a closed test before the first release: check its current rules. The iOS build needs a Mac.
+  personal accounts for a closed test before the first release: check its current rules. The iOS build runs on GitHub's macOS runners.
 
 ## M11. VERSUS
 

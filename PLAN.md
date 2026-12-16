@@ -25,12 +25,13 @@ earns from ads, on **Google Play, the App Store and the web** (CrazyGames), from
 
 ## Read in this order
 
-1. `docs/GAME-DESIGN.md`: what the game is.
-2. `docs/ARCHITECTURE.md`: how it's built.
-3. `docs/BUILD-PLAN.md`: every task, in order, with who does it.
-4. `docs/ART-GUIDE.md`: the look and the art pipeline.
-5. `docs/HANDOFF.md`: taking it to Claude Code on your PC.
-6. `CLAUDE.md`: Claude Code's instructions for the project.
+1. `RULEBOOK.md`: the rules, structure, code and GitHub workflow. It wins over every other document.
+2. `docs/GAME-DESIGN.md`: what the game is.
+3. `docs/ARCHITECTURE.md`: how it's built.
+4. `docs/BUILD-PLAN.md`: every task, in order, with who does it.
+5. `docs/ART-GUIDE.md`: the look and the art pipeline.
+6. `docs/HANDOFF.md`: taking it to Claude Code on your PC.
+7. `CLAUDE.md`: Claude Code's entry point; it loads `RULEBOOK.md`.
 
 ## How it's built
 
