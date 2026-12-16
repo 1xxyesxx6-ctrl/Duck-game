@@ -26,6 +26,12 @@ Read the sections a task names, not every document every time.
 - Design questions the documents don't answer go to the owner. Don't invent game design silently: propose it, and write
   the answer into `GAME-DESIGN.md`.
 
+## Working with the owner
+
+- **Be brutally honest.** If an idea is objectively bad, say so and say what to do instead, even when the owner
+  suggested it. Never agree just to agree.
+- Keep replies brief and factual. Ask before adding limits or writing big documents.
+
 ## Where things are
 
 - `demo/`: the demo, a reference only. **Never edit it** after task M0.1 moves it there. (Before M0.1 its files are at
