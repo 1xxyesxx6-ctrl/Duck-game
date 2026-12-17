@@ -124,7 +124,7 @@ interface SportRules<Config, State> {
 3. **Build.** Small commits; each message starts with the task id. Run lint, typecheck and tests before pushing.
 4. **PR.** Title `M3.1 SWIM rules`, body `Closes #<issue>`, the template filled in, the build plan line ticked.
 5. **CI.** Every check in section 7 must pass. The PR gets a playable preview link and an Android test build.
-6. **Review.** Claude reviews the code. The owner plays the preview when the PR changes how the game plays or looks.
+6. **Review.** Claude reviews the code when asked. The owner plays the preview when the PR changes how the game plays or looks.
 7. **Merge.** Squash-merge into `main`. The branch is deleted, the issue closes, and `main` deploys the playtest build.
 
 ## 9. Parallel agents (swarms)
@@ -139,7 +139,7 @@ interface SportRules<Config, State> {
   change each at a time; its issue carries the `hot-file` label. Every other lane waits or rebases.
 - **No agent merges its own PR.** CI and a review merge it.
 - **Rebase on `main` before asking for review.** Never force-push someone else's branch.
-- **At most about 5 lanes at once.** More burns usage and makes conflicts faster than they get fixed.
+- **Every lane shares one plan's usage limit.** More lanes hit it sooner; they don't build more per week.
 
 ## 10. GitHub setup (task M0.4)
 
@@ -152,7 +152,7 @@ interface SportRules<Config, State> {
   - `release.yml`, on a `v*` tag: the CrazyGames zip, a signed Android app bundle to Google Play's internal test
     track, the iOS build to TestFlight (macOS runner), all attached to a GitHub release.
   - `claude.yml`: `anthropics/claude-code-action@v1`, answering `@claude` in issues and PRs.
-  - `claude-review.yml`: Claude reviews every PR and comments on it.
+  - `claude-review.yml`: Claude reviews a PR when asked (`@claude review`), not every PR: reviews spend the limit.
   - Set up the Claude workflows with `/install-github-app` in Claude Code.
 - **Labels:** `M0` … `M11`; `size:S|M|L`; `plan-first`, `ask-advisor`, `hot-file`; `lane:dive|swim|bike|wrestle|
   race|core|systems|ui|art|data|platform|docs`; `bug`, `playtest`, `owner-decides`.
@@ -161,7 +161,7 @@ interface SportRules<Config, State> {
 - **PR template:** task id, what changed, how it was tested, star rates if a sport changed, screenshots if screens
   changed, `Closes #`.
 - **Dependabot** weekly for npm and Actions, Phaser major versions ignored.
-- **Secrets** (Settings → Secrets → Actions): `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`, the Android keystore
+- **Secrets** (Settings → Secrets → Actions): `CLAUDE_CODE_OAUTH_TOKEN` (your plan, not paid API), the Android keystore
   and its passwords, the Google Play service account, the App Store Connect API key. Ad unit ids go in
   `game/src/data/ads.ts`; they're not secret.
 

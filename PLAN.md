@@ -79,6 +79,8 @@ tune them, runs can be replayed, and the online server can reuse them.
 | An addictive, quick-hit game that earns from ads | 14 Dec 2026 |
 | Ships to Google Play, the App Store and the web, from one code base: Phaser 4 + Capacitor | 14 Dec 2026 |
 | No download size limit for now | 14 Dec 2026 |
+| The first release holds everything in the plan, on CrazyGames, Google Play and the App Store at once | 17 Dec 2026 |
+| The owner playtests 2 to 5 hours a week; the budget is under $25 a month | 17 Dec 2026 |
 
 ### Open
 

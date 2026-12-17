@@ -206,8 +206,9 @@ What makes people come back. **Gate: a 5-minute session has a start, a middle an
   The ad network's plugin (`PLAN.md`, open decisions), consent forms, banners, "no ads". Done when: test ads play on
   an Android phone, and "no ads" stops midgame ads and banners.
 - [ ] **M10.10 Store releases.** You and Sonnet. Medium.
-  Google Play and Apple developer accounts, store pages, privacy labels, app icons and screenshots. Google Play asks new
-  personal accounts for a closed test before the first release: check its current rules. The iOS build runs on GitHub's macOS runners.
+  Google Play and Apple developer accounts (pay for them here, not before), store pages, privacy labels, app icons and screenshots. Google Play asks new
+  personal accounts for a closed test before the first release: check its current rules. The iOS build runs on
+  GitHub's macOS runners.
 
 ## M11. VERSUS
 
